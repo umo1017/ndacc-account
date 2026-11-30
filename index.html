@@ -44033,13 +44033,13 @@ let ndOpenGuestServicePicker=null;
   select.classList.add('nd-service-native-hidden');field.appendChild(launch);
   const sheet=document.createElement('div');sheet.className='nd-service-picker';sheet.hidden=true;
   sheet.innerHTML=`<section class="nd-service-picker-sheet" role="dialog" aria-modal="true" aria-label="选择服务">
-   <header class="nd-service-picker-header"><button type="button" data-close aria-label="返回">‹</button><strong>选择服务</strong><div class="nd-service-picker-icons"><button type="button" data-tag aria-label="配套及会员专享" title="优惠券及赠品"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z"/><path d="M15 6v3m0 2v2m0 2v3"/></svg></button><button type="button" data-search aria-label="搜索护理"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button></div></header>
+   <header class="nd-service-picker-header"><button type="button" data-close aria-label="返回">‹</button><strong>选择服务</strong><div class="nd-service-picker-icons"><button type="button" data-tag aria-label="优惠券与赠品" title="优惠券及赠品"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z"/><path d="M15 6v3m0 2v2m0 2v3"/></svg></button><button type="button" data-member-card aria-label="会员卡专享护理" title="会员卡专享护理" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19M6 15h5"/><path d="m15 14 1.2 1.2L19 12.5"/></svg></button><button type="button" data-search aria-label="搜索护理"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button></div></header>
    <div class="nd-service-search" hidden><input type="search" placeholder="搜索服务名称 · Search services"></div>
    <nav class="nd-service-categories" aria-label="服务分类"></nav><nav class="nd-service-durations" aria-label="服务时长"></nav>
    <div class="nd-service-results"></div><footer><button type="button" data-save>保存</button></footer>
   </section>`;
   document.body.appendChild(sheet);
-  let category='PROMOTION',minutes='全部',search='',tagMode=false,chosen='',quantity=1;
+  let category='PROMOTION',minutes='全部',search='',tagMode=false,chosen='',quantity=1,memberMode=false,hasMemberCard=false;
   const resultHost=sheet.querySelector('.nd-service-results');
   const catHost=sheet.querySelector('.nd-service-categories');
   const durationHost=sheet.querySelector('.nd-service-durations');
@@ -44048,6 +44048,7 @@ let ndOpenGuestServicePicker=null;
   const escPicker=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const categoryOf=item=>String(item.section_name||item.section||'').trim();
   const serviceSeriesTitle=name=>String(name||'').replace(/(?:30|45|60|75|90|120|150|180)\s*(?:min(?:ute)?s?|分钟|分鐘|分)/ig,' ').replace(/(?:1|1\.5|2|2\.5|3)\s*(?:h(?:ou)?rs?|小时|小時)/ig,' ').replace(/\s+/g,' ').replace(/^[\s\-–()（）|｜]+|[\s\-–()（）|｜]+$/g,'').trim()||String(name||'');
+  const isMemberService=x=>/会员卡专享|会员专享|member\s*(?:card\s*)?exclusive/i.test([x.category,x.folder,x.name].join(' '));
   const entries=()=>{
    const b=pickerContext?.branch||form.elements.branch?.value||branch;
    const seen=new Set();
@@ -44062,11 +44063,11 @@ let ndOpenGuestServicePicker=null;
   };
   function updateLaunch(){const text=select.selectedOptions[0]?.textContent||'';launch.querySelector('.nd-service-launch-current').textContent=select.value?text:'请选择护理';}
   function draw(){
-   const all=entries().filter(x=>x.category&&!/^(未分类|其他服务)$/i.test(x.category));
-   const unique=[...new Set(all.map(x=>x.category))].filter(x=>x!=='全部');
+   const all=entries().filter(x=>x.category&&!/^(未分类|其他服务)$/i.test(x.category)&&(memberMode?hasMemberCard&&isMemberService(x):!isMemberService(x)));
+   const unique=memberMode?['会员专享']:[...new Set(all.map(x=>x.category))].filter(x=>x!=='全部');
    if(!unique.includes(category)){category=unique[0]||'';minutes='全部';}
    catHost.replaceChildren();unique.forEach(c=>{const b=document.createElement('button');b.type='button';b.textContent=c+(all.some(x=>x.name===chosen&&(c==='全部'||x.category===c))?' · '+quantity:'');b.className=c===category?'active':'';b.onclick=()=>{category=c;minutes='全部';draw()};catHost.append(b)});
-   const group=all.filter(x=>category==='全部'||x.category===category);
+   const group=all.filter(x=>memberMode||category==='全部'||x.category===category);
    // Time choices live inside each treatment series, never in a duplicate
    // second-level duration navigation row.
    durationHost.replaceChildren();durationHost.hidden=true;
@@ -44095,13 +44096,31 @@ let ndOpenGuestServicePicker=null;
   let servicePickerSerial=0;
   let pickerTarget=select;
   let pickerContext=null;
+  const memberButton=sheet.querySelector('[data-member-card]');
+  const refreshMemberCard=async(serial)=>{
+   hasMemberCard=false;memberButton.disabled=true;memberButton.classList.remove('active');
+   const customerId=pickerContext?.customerId||form.elements.customer.value;
+   if(!customerId)return;
+   try{
+    const r=await db.from('nd_pro_beta_member_entitlements').select('*').eq('customer_id',customerId).limit(500);
+    if(r.error)throw r.error;
+    const now=Date.now();
+    const valid=x=>['active','valid','available'].includes(String(x.status||x.entitlement_status||'').toLowerCase())&&!x.cancelled_at&&(!x.expires_at||Date.parse(x.expires_at)>now)&&(!x.starts_at||Date.parse(x.starts_at)<=now);
+    hasMemberCard=(r.data||[]).some(x=>valid(x)&&/member.?card|membership|annual.?card|会员卡|年卡/i.test([x.type,x.entitlement_type,x.benefit_type,x.item_type,x.card_name,x.membership_name,x.item_name,x.name].join(' ')));
+   }catch(error){console.warn('Member service eligibility unavailable:',error?.message||error);}
+   if(serial!==servicePickerSerial||sheet.hidden)return;
+   memberButton.disabled=!hasMemberCard;memberButton.title=hasMemberCard?'查看会员卡专享护理':'此顾客没有已确认的有效会员卡';
+   if(memberMode&&!hasMemberCard){memberMode=false;category='PROMOTION';draw();}
+  };
+  memberButton.onclick=()=>{if(!hasMemberCard)return;memberMode=!memberMode;memberButton.classList.toggle('active',memberMode);category=memberMode?'会员专享':'PROMOTION';minutes='全部';draw();};
   ndOpenGuestServicePicker=(target=select,context=null)=>{
    pickerTarget=target;pickerContext=context;
    const serial=++servicePickerSerial;
-   chosen=target.value||'';quantity=1;category='PROMOTION';minutes='全部';tagMode=false;search='';searchInput.value='';searchWrap.hidden=true;
+   chosen=target.value||'';quantity=1;category='PROMOTION';minutes='全部';tagMode=false;memberMode=false;hasMemberCard=false;memberButton.disabled=true;memberButton.classList.remove('active');search='';searchInput.value='';searchWrap.hidden=true;
    sheet.querySelector('[data-tag]').classList.remove('active');sheet.hidden=false;document.body.classList.add('nd-service-picker-open');
    // Show the existing catalog immediately; network refresh must not make a tap look inert.
    draw();
+   void refreshMemberCard(serial);
    void ndReloadBookingServices().then(()=>{if(serial===servicePickerSerial&&!sheet.hidden)draw()}).catch(error=>stat('服务同步失败：'+(error?.message||error),true));
   };
   launch.onclick=()=>ndOpenGuestServicePicker(select);
@@ -45395,7 +45414,15 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
    const creditLeafNav=''; // No nested subcategory: all credit options appear in their series row.
    // Created TREATMENT drafts belong in this order's cart, not as duplicate
    // creation cards in the catalog. Preserve their IDs and details for checkout.
-   const matches=sortItems(menu.filter(x=>(!treatmentPick||!/^[0-9]+$/.test(String(x.name||'').trim())||Number(x.price)>0)&&!x.groupLine&&(!String(x.id).startsWith('nd:treatment:')||x.id==='nd:treatment:custom')&&(!isHierarchy?(cat==='custom'?(x.category==='custom'||['member_card','recharge'].includes(x.type))&&!['giftcard','discount'].includes(x.type)&&x.id!=='nd:member-card:custom':cat==='credit'?(x.type==='recharge'):x.type===cat)&&(serviceSection==='all'||productParent(x)===serviceSection)&&productFolderMatch(x):isHierarchy?(cat==='custom'?x.category==='custom':x.type==='service')&&servicePart(x):(cat==='custom'?x.category==='custom':x.type===cat)&&(subcat==='all'||(x.folder||x.section||'未分类')===subcat))&&(!query||normalize(x.name+' '+x.alt+' '+x.sku).includes(normalize(query)))&&(!favoritesOnly||false))).sort((a,b)=>(a.id==='nd:treatment:custom'?-1:b.id==='nd:treatment:custom'?1:0));
+   const searchWords=normalize(query).split(/\s+/).filter(Boolean);
+   const matches=sortItems(menu.filter(x=>{
+     if(x.groupLine||x.nd66Hidden||(!String(x.id).startsWith('nd:treatment:')?false:x.id!=='nd:treatment:custom'))return false;
+     if(treatmentPick&&/^[0-9]+$/.test(String(x.name||'').trim())&&Number(x.price)<=0)return false;
+     const haystack=normalize([x.name,x.alt,x.sku,x.section,x.folder,x.category,x.type,x.duration,x.duration?x.duration+' MIN':'',x.price,'RM '+x.price].join(' '));
+     if(searchWords.length)return searchWords.every(word=>haystack.includes(word));
+     const categoryMatches=!isHierarchy?(cat==='custom'?(x.category==='custom'||['member_card','recharge'].includes(x.type))&&!['giftcard','discount'].includes(x.type)&&x.id!=='nd:member-card:custom':cat==='credit'?x.type==='recharge':x.type===cat)&&(serviceSection==='all'||productParent(x)===serviceSection)&&productFolderMatch(x):isHierarchy?(cat==='custom'?x.category==='custom':x.type==='service')&&servicePart(x):(cat==='custom'?x.category==='custom':x.type===cat)&&(subcat==='all'||(x.folder||x.section||'未分类')===subcat);
+     return categoryMatches;
+   })).sort((a,b)=>(a.id==='nd:treatment:custom'?-1:b.id==='nd:treatment:custom'?1:0));
    return `<div class="nd-sale-toolbar"><nav class="nd-sale-type-tabs" aria-label="订单项目类型">${[['promotion','优惠'],['member','会员专享'],['service','服务'],['product','产品'],['custom','自定义']].filter(([v])=>treatmentPick?(cat==='product'?v==='product':['service','member'].includes(v)):v!=='member'&&!(activeCreditBatch&&v==='promotion')).map(([v,label])=>`<button type="button" data-sale-cat="${v}" class="${(cat===v||(v==='service'&&cat==='wellness'))?'active':''}">${label}${quantityText(v==='promotion'||v==='service'?Array.from(selected.entries()).reduce((n,[id,q])=>{const x=menu.find(m=>m.id===id);return n+(x?.type==='service'&&(v==='promotion'?isPromo(x):!isPromo(x))?q:0)},0):countForCategory(v))}</button>`).join('')}</nav><div class="nd-sale-tools" ${treatmentPick?'hidden':''}>${showSearch?`<input data-sale-search type="search" placeholder="搜索" value="${esc(query)}"><button data-sale-search-close aria-label="关闭搜索">×</button>`:`<button data-sale-search-open aria-label="搜索">⌕</button>`}</div></div><nav class="nd-sale-cat" aria-label="母类别">${buttons}</nav>${creditLeafNav}<main class="nd-sale-scroll"><div class="nd-sale-products">${matches.map(x=>`<button type="button" class="nd-sale-product" data-sale-add="${esc(x.id)}"><span class="nd-sale-product-info"><strong>${esc(x.name)}</strong><small>${x.id==="nd:treatment:custom"?"＋ 创建护理配套":x.customAnnualPrice?'点击填写年卡卖价 · 12个月':`RM ${money(x.price)}${x.type==="recharge"&&/分期/.test(x.section||'')?" · 分期":""}${x.type==="member_card"&&x.expiryMonths?" · "+x.expiryMonths+"月":""}`}</small></span><span class="nd-sale-drag-handle" aria-label="长按拖动调整项目顺序" title="长按拖动排序">⠿</span>${visibleSelectedQty(x)>0?`<em class="nd-sale-count" aria-label="已选 ${visibleSelectedQty(x)} 项">${visibleSelectedQty(x)}</em>`:''}</button>`).join('')||'<p class="nd-sale-empty">当前分类没有匹配项目，请切换分类。</p>'}</div></main><footer class="nd-sale-foot"><button data-sale-to-cart type="button" class="nd-sale-checkout">${treatmentPick?[...selected.values()].reduce((n,q)=>n+q,0):totalQty()} 项目 ｜ RM ${money(treatmentPick?[...selected].reduce((n,[id,q])=>n+(Number(menu.find(x=>String(x.id)===id)?.price)||0)*q,0):total())}</button></footer>`;
  };
  let holdSearch='',holdEditing=false;
@@ -48163,6 +48190,12 @@ window.ndRenderOrderFlow=function({host,customers=[],services=[],prices=[],branc
  const header=(title,back)=>`<header class="nd-order-head"><button type="button" data-go="${back}" aria-label="返回">‹</button><h2>${esc(title)}</h2><button type="button" data-go="list" aria-label="返回挂单">⋯</button></header>`;
  const card=()=>`<button type="button" class="nd-order-client nd-pos-member" data-go="members"><span class="nd-pos-avatar">${esc((member?.full_name||member?.name||'?').slice(0,1).toUpperCase())}</span><span class="nd-pos-member-name"><strong>${esc(member?.full_name||member?.name||'选择会员')}</strong><small>${esc(String(member?.phone||'点击搜索或选择会员').replace(/\\d(?=\\d{4})/g,'•'))}</small></span><span class="nd-pos-chevron">›</span><span class="nd-order-balances"><span>储值<b>—</b></span><span>积分<b>—</b></span><span>优惠券<b>—</b></span><span>会员卡<b>—</b></span><span>赠品<b>—</b></span><span>邀请金<b>—</b></span><span>押金<b>—</b></span></span></button>`;
  const genderCounts=()=>`<section class="nd-order-gender-counts"><div class="nd-order-gender-heading">👥 顾客人数 <strong>共 ${maleGuests+femaleGuests} 位</strong></div><div class="nd-order-gender-grid"><div class="nd-order-gender-control male"><span>♂ 男生</span><div><button type="button" data-guest-sex="male" data-guest-delta="-1" aria-label="减少男生">−</button><strong>${maleGuests}</strong><button type="button" data-guest-sex="male" data-guest-delta="1" aria-label="增加男生">＋</button></div></div><div class="nd-order-gender-control female"><span>♀ 女生</span><div><button type="button" data-guest-sex="female" data-guest-delta="-1" aria-label="减少女生">−</button><strong>${femaleGuests}</strong><button type="button" data-guest-sex="female" data-guest-delta="1" aria-label="增加女生">＋</button></div></div></div></section>`;
+ const betaSearchMatch=p=>{
+  const words=String(search||'').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if(!words.length)return true;
+  const haystack=[p.name,p.id,p.sku,p.type,p.section,p.duration,p.duration?p.duration+' min':'',p.price,'rm '+p.price].join(' ').toLowerCase();
+  return words.every(word=>haystack.includes(word));
+ };
  const render=()=>{
   const categories=['全部','PROMOTION','会员卡专享',...new Set(products.map(p=>p.type))];
   if(stage==='products'&&['服务','全部','产品'].includes(itemType))duration='全部';
@@ -48170,7 +48203,7 @@ window.ndRenderOrderFlow=function({host,customers=[],services=[],prices=[],branc
   if(stage==='list'){const drafts=window.ndSharedPendingOrders?.list()||[];html=header('挂单 ('+drafts.length+')','home').replace('<button type="button" data-go="list" aria-label="返回挂单">⋯</button>','<span aria-hidden="true"></span>')+window.ndHoldReference(drafts,search,false);}
 
   if(stage==='members')html=header('选择会员','list')+`<div class="nd-order-search">⌕ <input id="ndOrderSearch" placeholder="搜索姓名或电话号码" value="${esc(search)}"></div><div id="ndOrderMemberResults">${customerMatches()}</div>`;
-  if(stage==='products')html=header(member?.full_name||member?.name||'选择会员','home')+card()+`<div class="nd-pos-toolbar"><nav class="nd-order-type-tabs" aria-label="项目类型">${['服务','全部','自定义','产品'].map(t=>`<button type="button" data-type="${t==='赠品'?'礼品卡':t}" class="${itemType===(t==='赠品'?'礼品卡':t)?'active':''}">${t}</button>`).join('')}</nav><button class="nd-pos-star" data-category="PROMOTION">★</button><button data-menu="search">☷　⌕</button></div><div class="nd-pos-categories"><button data-menu="category">${esc(category)}⌄</button><span>会员卡专享　养生 WELLNESS</span></div><nav class="nd-order-filter nd-pos-durations">${['全部','120 MIN','90 MIN','60 MIN','45 MIN','30 MIN'].map(c=>`<button data-duration="${c}" aria-pressed="${duration===c}">${c}</button>`).join('')}</nav>${catalogMenu==='category'?`<div class="nd-pos-menu">${['PROMOTION','会员卡专享','养生 WELLNESS TREATMENT','添加 ADD ON','美容护理','其他预约','私人项目','活动/免费赠送','泡澡'].map(c=>`<button data-category="${esc(c)}">${esc(c)}</button>`).join('')}</div>`:''}${catalogMenu==='type'?`<div class="nd-pos-menu nd-pos-menu-type">${['服务','全部','自定义','产品'].map(c=>`<button data-type="${esc(c)}">${esc(c)}</button>`).join('')}</div>`:''}${catalogMenu==='search'?`<div class="nd-order-search"><input id="ndCatalogSearch" placeholder="搜索服务或产品" value="${esc(search)}"></div>`:''}<div class="nd-order-products">${orderedProducts(products.filter(p=>(itemType==='全部'||(itemType==='自定义'?(p.type==='会员卡'||p.type==='充值'):p.type===itemType))&&(itemType==='自定义'||duration==='全部'||Number(p.duration)===Number(duration.split(' ')[0]))&&(!search||p.name.toLowerCase().includes(search.toLowerCase())))).map(p=>`<button class="nd-order-product" data-add="${esc(p.id)}" aria-pressed="${items.some(x=>x.id===p.id)}"><i>✦</i><strong>${esc(p.name)}</strong><small>${money(p.price)}</small>${items.some(x=>x.id===p.id)?`<em class="nd-order-count">${items.filter(x=>x.id===p.id).reduce((n,x)=>n+x.qty,0)}</em>`:''}</button>`).join('')||'<p>此分类暂时没有项目</p>'}</div><button class="nd-order-cartbar" data-go="detail" ${!items.length?'disabled':''}>${count()} 项目 ｜ ${money(total())}</button>`;
+  if(stage==='products')html=header(member?.full_name||member?.name||'选择会员','home')+card()+`<div class="nd-pos-toolbar"><nav class="nd-order-type-tabs" aria-label="项目类型">${['服务','全部','自定义','产品'].map(t=>`<button type="button" data-type="${t==='赠品'?'礼品卡':t}" class="${itemType===(t==='赠品'?'礼品卡':t)?'active':''}">${t}</button>`).join('')}</nav><button class="nd-pos-star" data-category="PROMOTION">★</button><button data-menu="search">☷　⌕</button></div><div class="nd-pos-categories"><button data-menu="category">${esc(category)}⌄</button><span>会员卡专享　养生 WELLNESS</span></div><nav class="nd-order-filter nd-pos-durations">${['全部','120 MIN','90 MIN','60 MIN','45 MIN','30 MIN'].map(c=>`<button data-duration="${c}" aria-pressed="${duration===c}">${c}</button>`).join('')}</nav>${catalogMenu==='category'?`<div class="nd-pos-menu">${['PROMOTION','会员卡专享','养生 WELLNESS TREATMENT','添加 ADD ON','美容护理','其他预约','私人项目','活动/免费赠送','泡澡'].map(c=>`<button data-category="${esc(c)}">${esc(c)}</button>`).join('')}</div>`:''}${catalogMenu==='type'?`<div class="nd-pos-menu nd-pos-menu-type">${['服务','全部','自定义','产品'].map(c=>`<button data-type="${esc(c)}">${esc(c)}</button>`).join('')}</div>`:''}${catalogMenu==='search'?`<div class="nd-order-search"><input id="ndCatalogSearch" placeholder="搜索服务或产品" value="${esc(search)}"></div>`:''}<div class="nd-order-products">${orderedProducts(products.filter(p=>(search.trim()||itemType==='全部'||(itemType==='自定义'?(p.type==='会员卡'||p.type==='充值'):p.type===itemType))&&(search.trim()||itemType==='自定义'||duration==='全部'||Number(p.duration)===Number(duration.split(' ')[0]))&&betaSearchMatch(p))).map(p=>`<button class="nd-order-product" data-add="${esc(p.id)}" aria-pressed="${items.some(x=>x.id===p.id)}"><i>✦</i><strong>${esc(p.name)}</strong><small>${money(p.price)}</small>${items.some(x=>x.id===p.id)?`<em class="nd-order-count">${items.filter(x=>x.id===p.id).reduce((n,x)=>n+x.qty,0)}</em>`:''}</button>`).join('')||'<p>此分类暂时没有项目</p>'}</div><button class="nd-order-cartbar" data-go="detail" ${!items.length?'disabled':''}>${count()} 项目 ｜ ${money(total())}</button>`;
   if(stage==='detail')html=header(member?.full_name||member?.name||'订单明细','products')+`<div class="nd-order-detail"><div>服务</div>${items.map((x,i)=>`<div class="nd-order-line"><div><strong>${esc(x.name)}</strong><small>${money(x.price)}</small></div><div><strong>${money(x.price)}</strong><div class="nd-order-qty"><button data-qty="${i}" data-delta="-1" aria-label="删除项目">删除</button></div></div></div>`).join('')}<section class="nd-order-summary"><div>数量 <strong>${count()}</strong></div><div>小计 <strong>${money(total())}</strong></div><button data-go="payment">付款：${money(total())}</button></section></div>`;
   if(stage==='payment')html=header('付款','detail')+`<section class="nd-order-due"><span>余额支付</span><strong>${money(total())}</strong></section><div class="nd-order-methods"><h3>现金</h3><div class="nd-order-cash">${['自定义',money(total()),money(Math.ceil(total()/10)*10),money(Math.ceil(total()/100)*100)].map(x=>`<button data-method="现金 ${x}" aria-pressed="${method==='现金 '+x}">${esc(x)}</button>`).join('')}</div><h3>卡</h3><div>${['Credit卡','Debit卡'].map(x=>`<button data-method="${x}" aria-pressed="${method===x}">▰ ${x}</button>`).join('')}</div><h3>在线</h3><div><button data-method="Online" aria-pressed="${method==='Online'}">◎ Online</button></div><h3>其他</h3><div>${['TNG PAYMENT','3 MONTH INSTALLMENT','6 MONTH INSTALLMENT','12 MONTH INSTALLMENT','ALIPAY','Online-credit card','BANK TRANSFER','床位费'].map(x=>`<button data-method="${x}" aria-pressed="${method===x}">▣ ${x}</button>`).join('')}</div></div><p class="nd-order-note">付款方式仅供界面核对；正式付款、储值扣减及奖励审批尚未连接，不会自动发放或入账。</p><button class="nd-order-confirm" disabled>确认付款（尚未连接）</button>`;
   if(stage==='detail')html=html.replace('</header>','</header>'+genderCounts());
@@ -48239,7 +48272,8 @@ window.ndRenderOrderFlow=function({host,customers=[],services=[],prices=[],branc
   host.querySelector('[data-hold-search]')?.addEventListener('input',e=>{search=e.target.value;const p=e.target.selectionStart;render();const i=host.querySelector('[data-hold-search]');i?.focus();i?.setSelectionRange(p,p);});
   host.querySelectorAll('[data-pending-id]').forEach(b=>b.onclick=()=>{const draft=window.ndSharedPendingOrders?.list().find(x=>x.id===b.dataset.pendingId);if(draft?.source==='beta'){if(items.length&&betaDraftId!==draft.id)saveBetaDraft();betaDraftId=draft.id;member=customers.find(c=>String(c.id)===String(draft.customerId))||{id:draft.customerId,full_name:draft.name,phone:draft.phone};items=(draft.lines||[]).flatMap(x=>Array.from({length:Math.max(1,Math.floor(Number(x.qty)||1))},()=>({...x,qty:1})));discountCouponAmount=Math.max(0,Number(draft.discountCouponAmount)||0);stage='detail';render();}else if(typeof window.ndResumePendingSale==='function')window.ndResumePendingSale(b.dataset.pendingId);else alert('请先从预约表打开该顾客的购物车，继续此挂单。');});
   host.querySelectorAll('[data-category]').forEach(b=>b.onclick=()=>{category=b.dataset.category;render();});
-  host.querySelectorAll('[data-menu]').forEach(b=>b.onclick=()=>{catalogMenu=catalogMenu===b.dataset.menu?'':b.dataset.menu;render();});
+  host.querySelectorAll('[data-menu]').forEach(b=>b.onclick=()=>{catalogMenu=catalogMenu===b.dataset.menu?'':b.dataset.menu;if(catalogMenu==='search'){itemType='全部';duration='全部';category='全部';}render();if(catalogMenu==='search')host.querySelector('#ndCatalogSearch')?.focus();});
+  host.querySelector('#ndCatalogSearch')?.addEventListener('input',e=>{search=e.target.value;const position=e.target.selectionStart;render();const field=host.querySelector('#ndCatalogSearch');field?.focus();try{field?.setSelectionRange(position,position)}catch(_){}});
   host.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>{itemType=b.dataset.type;duration='全部';catalogMenu='';render();});
   host.querySelectorAll('[data-duration]').forEach(b=>b.onclick=()=>{duration=b.dataset.duration;render();});
   host.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const item=products.find(p=>p.id===b.dataset.add);if(!item)return;selectedService=item;serviceDraft={price:item.price,qty:1,percent:0,discount:0,staffIds:[],performance:{},fee:{},note:''};render();});
@@ -51810,4 +51844,46 @@ html body .nd-settings-series-option strong{font-size:12px!important;font-weight
 html body .nd-settings-series-option small{font-size:11px!important;font-weight:500!important;color:#806f92!important;white-space:nowrap!important}
 html body .nd-menu-all-editor .nd-settings-series-row .nd81-menu-swipe{flex:0 0 124px!important;min-width:124px!important;width:124px!important;scroll-snap-align:start!important}
 html body .nd-menu-all-editor .nd-settings-series-row .nd81-menu-swipe .nd-settings-series-option{width:100%!important;min-width:0!important}
+</style>
+<style id="nd-settings-premium-uniform-design-20261130">
+/* One visual scale across every Settings menu. */
+html body #ndProBetaPage :is(.ndm,.nd-svc-page,.nd-commercial-page,.nd-prod-page){background:#f4f3f5!important;color:#302c35!important;box-sizing:border-box!important;font-family:inherit!important}
+html body #ndProBetaPage :is(.ndm,.nd-svc-page) :is(h1,h2){font-size:16px!important;line-height:1.4!important;font-weight:750!important;letter-spacing:.1px!important;color:#322c38!important}
+html body #ndProBetaPage .ndm h1{margin:8px 0 14px!important;text-align:center!important}
+html body #ndProBetaPage :is(.ndm,.nd-svc-page) :is(.ndm-back,.nd-svc-heading>button){font-size:19px!important;color:#86739b!important}
+html body #ndProBetaPage .nd-svc-heading{display:grid!important;grid-template-columns:38px minmax(0,1fr) 38px!important;align-items:center!important;gap:8px!important;padding:9px 12px 12px!important;margin:0!important;background:#f4f3f5!important}
+html body #ndProBetaPage .nd-svc-heading h2{margin:0!important;text-align:center!important}
+html body #ndProBetaPage :is(.nd-svc-toolbar,.nd-prod-filters){background:transparent!important;box-shadow:none!important;gap:8px!important;padding:9px 12px!important;margin:0!important}
+html body #ndProBetaPage :is(.nd-svc-search,#ndMenuAllSearch,#ndmSearch,#ndProdQuery,.nd-com-search-field){border:1px solid #ebe7ee!important;background:#fff!important;border-radius:11px!important;box-shadow:none!important;min-height:38px!important;height:38px!important;font-size:12px!important;color:#4c4352!important;outline-color:#a997ba!important}
+html body #ndProBetaPage :is(.nd-svc-toolbar button,.nd-com-tool,.nd-com-search-icon){box-sizing:border-box!important;height:38px!important;min-height:38px!important;border:1px solid #ebe7ee!important;background:#fff!important;border-radius:10px!important;box-shadow:none!important;color:#75677e!important;font-size:12px!important;font-weight:650!important;padding:0 11px!important}
+html body #ndProBetaPage :is(.nd-svc-main-tabs,.nd-svc-categories,.nd-menu-all-types,.ndm-tabs){display:flex!important;align-items:center!important;flex-wrap:nowrap!important;gap:7px!important;padding:8px 12px!important;margin:0!important;background:transparent!important;border:0!important;border-radius:0!important;overflow-x:auto!important;scrollbar-width:none!important;white-space:nowrap!important}
+html body #ndProBetaPage :is(.nd-svc-main-tabs,.nd-svc-categories,.nd-menu-all-types,.ndm-tabs) button{box-sizing:border-box!important;flex:0 0 auto!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;gap:5px!important;height:36px!important;min-height:36px!important;min-width:76px!important;max-width:none!important;border:1px solid #e6e0e9!important;border-radius:10px!important;background:#fff!important;color:#62586b!important;padding:0 12px!important;margin:0!important;font-size:12px!important;font-weight:650!important;line-height:1.2!important;box-shadow:none!important}
+html body #ndProBetaPage :is(.nd-svc-main-tabs,.nd-svc-categories,.nd-menu-all-types,.ndm-tabs) button:is(.selected,.on){background:#eae5f0!important;color:#735b8b!important;border-color:#bdaacb!important}
+html body #ndProBetaPage :is(.nd-svc-main-tabs,.nd-svc-categories,.nd-menu-all-types,.ndm-tabs) button b{font-size:10px!important;line-height:1!important;background:#f2eef5!important;color:#806b93!important;padding:3px 5px!important;border-radius:7px!important}
+html body #ndProBetaPage :is(.nd-svc-stat,.nd-prod-summary){font-size:11px!important;color:#8c8391!important;background:transparent!important;padding:7px 12px!important;margin:0!important;font-weight:500!important}
+html body #ndProBetaPage .nd-settings-series{box-sizing:border-box!important;padding:12px!important;margin:0 0 10px!important;background:#fff!important;border:1px solid #e9e4eb!important;border-radius:12px!important;box-shadow:0 2px 8px rgba(49,35,63,.025)!important}
+html body #ndProBetaPage .nd-settings-series h4{margin:0 0 10px!important;font-size:14px!important;font-weight:750!important;color:#39323f!important;min-height:20px!important}
+html body #ndProBetaPage .nd-settings-series-row{gap:8px!important;align-items:stretch!important;padding:0 0 3px!important}
+html body #ndProBetaPage .nd-settings-series-row .nd-settings-series-option{box-sizing:border-box!important;flex:0 0 126px!important;width:126px!important;min-width:126px!important;max-width:126px!important;height:84px!important;min-height:84px!important;max-height:84px!important;padding:9px 8px!important;margin:0!important;border:1px solid #e9e2ec!important;border-radius:10px!important;background:#f9f8fa!important;overflow:hidden!important;box-shadow:none!important;justify-content:center!important;align-items:center!important;text-align:center!important}
+html body #ndProBetaPage .nd-settings-series-row .nd-settings-series-option:is(:focus-visible,:active){border-color:#a78bb9!important;background:#f0ebf5!important}
+html body #ndProBetaPage .nd-settings-series-row .nd-settings-series-option :is(strong,.nd-svc-copy strong){font-size:12px!important;line-height:1.25!important;font-weight:700!important;color:#45384e!important;display:-webkit-box!important;-webkit-line-clamp:2!important;-webkit-box-orient:vertical!important;overflow:hidden!important;overflow-wrap:anywhere!important;max-width:100%!important}
+html body #ndProBetaPage .nd-settings-series-row .nd-settings-series-option small{font-size:11px!important;line-height:1.2!important;font-weight:600!important;color:#947ba4!important;white-space:nowrap!important}
+html body #ndProBetaPage .nd-settings-series-row .nd81-menu-swipe{box-sizing:border-box!important;flex:0 0 126px!important;width:126px!important;min-width:126px!important;max-width:126px!important;height:84px!important;min-height:84px!important;max-height:84px!important;border-radius:10px!important;overflow:hidden!important}
+html body #ndProBetaPage .nd-settings-series-row .nd81-menu-swipe .nd-settings-series-option{width:100%!important;min-width:0!important;max-width:none!important}
+html body #ndProBetaPage .nd-menu-all-editor .ndm-card{background:transparent!important;border:0!important;box-shadow:none!important;overflow:visible!important}
+html body #ndProBetaPage .nd-menu-all-editor>p{font-size:11px!important;color:#8d8592!important;line-height:1.45!important;margin:5px 12px 12px!important}
+html body #ndProBetaPage .ndm-card:not(:has(.nd-settings-series)){background:#fff!important;border:1px solid #ebe7ef!important;border-radius:12px!important;overflow:hidden!important;box-shadow:none!important;margin-bottom:10px!important}
+html body #ndProBetaPage .ndm-card:not(:has(.nd-settings-series)) .ndm-row{box-sizing:border-box!important;min-height:55px!important;height:55px!important;max-height:55px!important;padding:9px 12px!important;gap:10px!important;font-size:12px!important;border-bottom:1px solid #f0edf2!important}
+html body #ndProBetaPage .ndm-card:not(:has(.nd-settings-series)) .ndm-row i{flex:0 0 28px!important;width:28px!important;height:28px!important;border-radius:9px!important;font-size:14px!important;display:grid!important;place-items:center!important}
+html body #ndProBetaPage .ndm-card:not(:has(.nd-settings-series)) .ndm-row small{font-size:11px!important}
+html body #ndProBetaPage .nd-svc-page .nd-svc-items:has(.nd-settings-series){padding:8px 12px 85px!important;margin:0!important;overflow:visible!important;border:0!important;border-radius:0!important;box-shadow:none!important}
+html body #ndProBetaPage .nd-commercial-page .nd-svc-toolbar{gap:8px!important;padding:8px 12px!important}
+html body #ndProBetaPage .nd-commercial-page .nd-svc-heading{margin:0!important}
+</style>
+<style id="nd-booking-member-service-button-20261130">
+html body .nd-service-picker .nd-service-picker-icons{display:flex!important;align-items:center!important;gap:7px!important}
+html body .nd-service-picker .nd-service-picker-icons button{box-sizing:border-box!important;display:grid!important;place-items:center!important;flex:0 0 35px!important;width:35px!important;height:35px!important;min-width:35px!important;min-height:35px!important;max-width:35px!important;border:1px solid #e7e0ed!important;border-radius:10px!important;background:#fff!important;color:#826b98!important;padding:7px!important;box-shadow:none!important}
+html body .nd-service-picker .nd-service-picker-icons button svg{display:block!important;width:19px!important;height:19px!important;stroke:currentColor!important}
+html body .nd-service-picker .nd-service-picker-icons button.active{border-color:#ac91c6!important;background:#eee8f5!important;color:#72528c!important}
+html body .nd-service-picker .nd-service-picker-icons button:disabled{opacity:.36!important;cursor:default!important}
 </style>
