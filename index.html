@@ -28,36 +28,9 @@ html body #ndProAppointmentSale .nd-sale-stage-payment .nd-payment-bottom{backgr
 html body #ndProAppointmentSale .nd-sale-stage-payment .nd-payment-bottom button:not(:disabled){background:#243b53!important;color:#fff!important}
  </style>
 <script id="nd-appointment-confirm-direct-v116">
-/* Keep confirmation functional when the appointment modal is redrawn. */
-(()=>{'use strict';
- if(window.__ndConfirmDirectV116)return;
- window.__ndConfirmDirectV116=true;
- const feedback=(button,message,error=false)=>{
-   let node=document.getElementById('ndBookingSaveFeedbackV39');
-   if(!node){node=document.createElement('div');node.id='ndBookingSaveFeedbackV39';node.className='nd-booking-save-feedback-v39';node.setAttribute('role','status');node.setAttribute('aria-live','polite');button.insertAdjacentElement('afterend',node);}
-   node.textContent=message;node.dataset.state=error?'error':'working';
- };
- document.addEventListener('click',event=>{
-   const button=event.target?.closest?.('#proAppointmentSave');
-   if(!button||button.disabled)return;
-   const form=document.getElementById('proAppointmentForm');
-   if(!form)return;
-   event.preventDefault();event.stopImmediatePropagation();
-   if(form.dataset.ndConfirmSubmitting==='1')return;
-   if(typeof form.onsubmit!=='function'){
-     feedback(button,'预约表尚未准备完成，请重新打开新预约后再试。',true);return;
-   }
-   form.noValidate=true;
-   feedback(button,'正在检查预约资料…');
-   form.dataset.ndConfirmSubmitting='1';
-   try{
-     // The existing async handler owns validation, conflict checks and saving.
-     // Submit without passing a button: it may have been moved by the layout.
-     const pending=form.onsubmit({preventDefault(){},target:form,currentTarget:form});
-     Promise.resolve(pending).catch(error=>feedback(button,'无法确认预约：'+(error?.message||String(error)),true)).finally(()=>{delete form.dataset.ndConfirmSubmitting;});
-   }catch(error){delete form.dataset.ndConfirmSubmitting;feedback(button,'无法确认预约：'+(error?.message||String(error)),true);}
- },true);
-})();
+/* The native submit event is the single source of truth. The previous capture
+   listener stopped all other handlers and could silently lose a booking. */
+(()=>{'use strict';if(window.__ndConfirmDirectV116)return;window.__ndConfirmDirectV116=true;})();
 </script>
 <style id="nd-order-owner-minimal-v124">
 /* Order detail: the care-holder selector remains a working button, visually plain. */
@@ -44477,8 +44450,8 @@ const nameField=document.createElement('div');nameField.className='proref-name-r
 nameField.innerHTML='<span class="proref-icon">👤</span><div><small>Member Name</small><strong id="proRefCustomerName">—</strong></div>';
 const phoneSearchWrap=document.createElement('div');phoneSearchWrap.className='proref-phone-input';
 phoneSearchWrap.append(phoneSearch);
-const findBtn=document.createElement('button');findBtn.type='button';findBtn.className='proref-find';findBtn.id='proRefSearch';findBtn.textContent='⌕';findBtn.setAttribute('aria-label','Search members');findBtn.setAttribute('title','Search Members');
-phoneRow.append(document.createElement('span'),phoneSearchWrap,findBtn);phoneRow.firstElementChild.className='proref-icon';phoneRow.firstElementChild.textContent='☎';
+const findBtn=document.createElement('button');findBtn.type='button';findBtn.className='proref-find';findBtn.id='proRefSearch';findBtn.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.25"/><path d="m15.25 15.25 4.5 4.5"/></svg>';findBtn.setAttribute('aria-label','Search members');findBtn.setAttribute('title','Search Members');
+phoneRow.append(document.createElement('span'),phoneSearchWrap,findBtn);phoneRow.firstElementChild.className='proref-icon';phoneRow.firstElementChild.innerHTML='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5.5 20v-2.2a6.5 6.5 0 0 1 13 0V20"/></svg>';
 const selection=document.createElement('div');selection.className='proref-selection';selection.id='proRefSelection';selection.append(phoneField.querySelector('select'));selection.hidden=true; const registerCustomerButton=el('proAddCustomer');phoneRow.append(registerCustomerButton);registerCustomerButton.textContent=tr('Register','注册顾客');
 phoneField.remove();
 const dateTime=document.createElement('div');dateTime.className='proref-datetime';
@@ -44863,7 +44836,7 @@ const appointmentCard=el('proAppointmentCard'), bookingHome=appointmentCard.pare
 function showBooking(){if(!form.elements.appointment_id.value && branch!=='all')form.elements.branch.value=branch;if(guestWorkers().length!==guestCount)updateGuests();const edited=appointments.find(a=>String(a.id)===String(form.elements.appointment_id.value));const notes=form.elements.nd_booking_notes;if(notes&&edited)notes.value=String(edited.notes||'').replace(/(?:\n|^)【指定顾客】\s*$/,'').replace(/^【(?:新顾客|老顾客)】\s*/,'');displayCustomer();ndPaintWorkers();ndUpdateVisualSummary();appointmentCard.hidden=false;bookingMount.appendChild(appointmentCard);el('ndProBookingModal').hidden=false;el('ndProBookingClose').focus();void ndReloadBookingServices();}
 function closeBooking(){lookupClose();closeCustomer();el('ndProBookingModal').hidden=true;bookingHome.appendChild(appointmentCard);appointmentCard.hidden=true;el('proQuickCustomer').hidden=true;}
 form.addEventListener('reset',()=>{delete form.elements.service.dataset.ndCareQuantity;delete form.elements.service.dataset.ndCareBaseMinutes;delete form.elements.service.dataset.ndCareItems;});
-function reset(){nd83Selections.clear();delete form.dataset.ndDoor;delete form.dataset.ndCalendarAuto;delete form.dataset.ndSpecial;form.reset();if(form.elements.employee)form.elements.employee.required=true;el('ndProBookingModal')?.classList.remove('nd-break-mode');ndDrawBookers(ndLoginEmployeeId?[String(ndLoginEmployeeId)]:[]);guestCount=1;activeGuestService=0;otherGuestServices.clear();mainWorker.value='';updateGuests();selection.hidden=true;details.hidden=false;el('proRefCustomerName').textContent='—';form.elements.appointment_id.value='';form.elements.date.value=date;form.elements.branch.value=branch==='all'?'Eco Botanic':branch;form.elements.customer.disabled=false;el('proAppointmentHeading').textContent=tr('New Appointment','新增预约');el('proAppointmentSave').textContent=tr('Create Appointment','新增预约');el('proAppointmentReset').hidden=true;el('proAppointmentCancel').hidden=true;}
+function reset(){nd83Selections.clear();delete form.dataset.ndDoor;delete form.dataset.ndCalendarAuto;delete form.dataset.ndSpecial;delete form.dataset.ndBookingSaving;form.reset();if(form.elements.employee)form.elements.employee.required=true;el('ndProBookingModal')?.classList.remove('nd-break-mode');ndDrawBookers(ndLoginEmployeeId?[String(ndLoginEmployeeId)]:[]);guestCount=1;activeGuestService=0;otherGuestServices.clear();mainWorker.value='';updateGuests();selection.hidden=true;details.hidden=false;el('proRefCustomerName').textContent='—';form.elements.appointment_id.value='';form.elements.date.value=date;form.elements.branch.value=branch==='all'?'Eco Botanic':branch;form.elements.customer.disabled=false;el('proAppointmentHeading').textContent=tr('New Appointment','新增预约');el('proAppointmentSave').textContent=tr('Create Appointment','新增预约');el('proAppointmentReset').hidden=true;el('proAppointmentCancel').hidden=true;}
 function choose(a){form.dataset.ndDoor=ndIsDoor(a)?'1':'0';form.dataset.ndSpecial='0';form.dataset.ndCalendarAuto='0';ndSyncBookersForBooking(a.id);el('ndProBookingModal')?.classList.remove('nd-break-mode');form.elements.appointment_id.value=a.id;form.elements.branch.value=a.branch;form.elements.customer.value=a.customer_id;form.elements.customer.disabled=true;form.elements.date.value=toLocalDate(a.starts_at);form.elements.time.value=tzTime(a.starts_at);form.elements.duration.value=String(Math.round((new Date(a.ends_at)-new Date(a.starts_at))/60000));const priorNotes=String(a.notes||'').replace(/^【DOOR】\s*/,'');const colorMatch=priorNotes.match(/^【(新顾客|老顾客)】\s*/);const colorRadio=form.querySelector('input[name="nd_customer_color"][value="'+(colorMatch?.[1]||'')+'"]');if(colorRadio)colorRadio.checked=true;const noteInput=form.elements.nd_booking_notes;if(noteInput)noteInput.value=priorNotes.replace(/^【(?:新顾客|老顾客)】\s*/,'');if(!form.elements.duration.value){form.elements.duration.add(new Option(String(Math.round((new Date(a.ends_at)-new Date(a.starts_at))/60000)),String(Math.round((new Date(a.ends_at)-new Date(a.starts_at))/60000))));form.elements.duration.value=String(Math.round((new Date(a.ends_at)-new Date(a.starts_at))/60000));}if(a.service_name&&!Array.from(form.elements.service.options).some(o=>o.value===a.service_name)){
   form.elements.service.add(new Option(a.service_name,a.service_name));
 }form.elements.service.value=a.service_name;guestCount=Math.max(1,assigned(a.id).length);updateGuests();guestWorkers().forEach((sel,i)=>{const id=assigned(a.id)[i]||'';if(id&&Array.from(sel.options).some(o=>o.value===id))sel.value=id;});refreshGuestWorkers(false);ndPaintWorkers();form.elements.room_id.value=a.room_id||'';displayCustomer();el('proAppointmentHeading').textContent=tr('Edit Appointment','编辑预约');el('proAppointmentSave').textContent=tr('Save Changes','保存修改');el('proAppointmentReset').hidden=false;el('proAppointmentCancel').hidden=a.status==='cancelled'||a.status==='completed';showBooking();}
@@ -46617,13 +46590,13 @@ async function ndRecordAutoBooking(appointmentId,branchName,serviceName){
  }catch(e){console.warn('AUTO metadata unavailable:',e?.message||e);}
 }
 el('proAppointmentCancel').onclick=async()=>{const id=form.elements.appointment_id.value;if(!id||!confirm(tr('Cancel this appointment?','确定取消这个预约吗？')))return;const buttons=[el('proAppointmentCancel'),el('proAppointmentSave')];buttons.forEach(b=>b.disabled=true);try{const r=await db.rpc('nd_pro_beta_cancel_appointment',{p_appointment_id:id});if(r.error)throw r.error;closeBooking();await load();stat(tr('Appointment cancelled.','预约已取消。'));}catch(e){stat(e.message,true);buttons.forEach(b=>b.disabled=false);}};
-form.onsubmit=async e=>{e.preventDefault();const f=e.target,x=Object.fromEntries(new FormData(f));
+form.onsubmit=async e=>{e.preventDefault();const f=e.target;if(f.dataset.ndBookingSaving==='1')return;f.dataset.ndBookingSaving='1';const x=Object.fromEntries(new FormData(f));
  const repeatedCare=Math.max(1,Math.min(9,Number(f.elements.service?.dataset.ndCareQuantity)||1));
  const cleanedBookingNote=String(x.nd_booking_notes||'').replace(/【同项护理×\d+】\s*/g,'').replace(/【护理明细】[^\n]*(?:\n|$)/g,'').trim();
  let bookingServiceDetail='';try{const lines=JSON.parse(f.elements.service?.dataset.ndCareItems||'[]');if(Array.isArray(lines)&&lines.length)bookingServiceDetail='【护理明细】'+lines.map(y=>String(y.name)+' ×'+Number(y.count)).join('；');}catch(_){}
  x.nd_booking_notes=(bookingServiceDetail|| (repeatedCare>1?'【同项护理×'+repeatedCare+'】':''))+(cleanedBookingNote?'\n'+cleanedBookingNote:'');
- if(ndIsAutoBooking()&&ndMaleGuests+ndFemaleGuests===0){alert('请先选择男技师或女技师人数。');return;}
- const saveFeedback=(message,isError=false)=>{let node=document.getElementById('ndBookingSaveFeedbackV39');if(!node){node=document.createElement('div');node.id='ndBookingSaveFeedbackV39';node.className='nd-booking-save-feedback-v39';node.setAttribute('role','status');el('proAppointmentSave')?.insertAdjacentElement('afterend',node);}if(node){node.textContent=message;node.dataset.state=isError?'error':'working';}if(isError)stat(message,true);};
+ if(ndIsAutoBooking()&&ndMaleGuests+ndFemaleGuests===0){delete f.dataset.ndBookingSaving;alert('请先选择男技师或女技师人数。');return;}
+ const saveFeedback=(message,isError=false)=>{if(isError)delete f.dataset.ndBookingSaving;let node=document.getElementById('ndBookingSaveFeedbackV39');if(!node){node=document.createElement('div');node.id='ndBookingSaveFeedbackV39';node.className='nd-booking-save-feedback-v39';node.setAttribute('role','status');el('proAppointmentSave')?.insertAdjacentElement('afterend',node);}if(node){node.textContent=message;node.dataset.state=isError?'error':'working';}if(isError)stat(message,true);};
  if(ndIsAutoBooking()&&guestWorkers().some(sel=>!sel.value)||ndIsAutoBooking()&&new Set(guestWorkers().map(sel=>sel.value)).size!==guestCount){
    try{
      const data=await fetchAvailability();
@@ -46681,7 +46654,7 @@ form.onsubmit=async e=>{e.preventDefault();const f=e.target,x=Object.fromEntries
    ndBookerIdsByAppointment.set(String(createdId),[String(ndLoginEmployeeId)]);
  }
  // Never overwrite original booking staff while editing an appointment.
- date=x.date;branch=x.branch;closeBooking();await load();stat(tr(editing?'Appointment updated successfully.':'Appointment created successfully.',editing?'预约已更新。':'预约已新增。'));}catch(err){saveFeedback((groupCreated?`已建立 ${groupCreated} 项预约，后续保存失败。请先核对预约表，避免重复创建。`:'')+(err?.message||String(err)),true);if(groupCreated)await load();}finally{button.disabled=false;}};
+ date=x.date;branch=x.branch;closeBooking();await load();stat(tr(editing?'Appointment updated successfully.':'Appointment created successfully.',editing?'预约已更新。':'预约已新增。'));}catch(err){saveFeedback((groupCreated?`已建立 ${groupCreated} 项预约，后续保存失败。请先核对预约表，避免重复创建。`:'')+(err?.message||String(err)),true);if(groupCreated)await load();}finally{button.disabled=false;delete f.dataset.ndBookingSaving;}};
 }
 function renderProSettingsLegacy(host){
  host.innerHTML=`<div class="pro-card pro-settings-page"><h2>${tr('Settings','设置')}</h2><div class="pro-field"><label>${tr('Language','语言')}</label><select id="ndProSettingsLanguage"><option value="en" ${lang==='en'?'selected':''}>English</option><option value="zh" ${lang==='zh'?'selected':''}>简体中文</option></select></div><div class="pro-field"><label>${tr('Room Management','房间管理')}</label><select id="ndProSettingsRoomBranch">${opt(valid.map(v=>[v,v]),branch==='all'?'Eco Botanic':branch)}</select></div><button type="button" class="pro-action" id="ndProSettingsAddRoom">+ ${tr('Add Room','新增房间')}</button><div id="ndProSettingsRoomList" class="pro-settings-rooms"></div><button type="button" class="pro-tab" id="ndProSettingsExit">${tr('Back to Daily Settlement','返回日结')}</button></div>`;
@@ -50334,8 +50307,8 @@ html body .nd-hold-card small{font-size:11px!important;}
   const field=modal?.querySelector('#proAppointmentForm .pro-field[data-ref-kind="duration"]');
   if(field){
    const label=field.querySelector('label');
-   if(label){for(const node of [...label.childNodes])if(node.nodeType===Node.TEXT_NODE&&/服务时长|Duration \(minutes\)/.test(node.textContent))node.textContent=node.textContent.replace(/服务时长|Duration \(minutes\)/g,'时长');}
-   for(const node of [...field.childNodes])if(node.nodeType===Node.TEXT_NODE&&/服务时长|Duration \(minutes\)/.test(node.textContent))node.textContent=node.textContent.replace(/服务时长|Duration \(minutes\)/g,'时长');
+   if(label){for(const node of [...label.childNodes])if(node.nodeType===Node.TEXT_NODE&&/^(?:时长|服务时长|Duration \(minutes\))$/.test(node.textContent.trim()))node.textContent='时长';}
+   for(const node of [...field.childNodes])if(node.nodeType===Node.TEXT_NODE&&/^(?:时长|服务时长|Duration \(minutes\))$/.test(node.textContent.trim()))node.textContent='时长';
   }
   const style=document.getElementById('nd-booking-duration-plain-v41');if(style&&document.body&&style.parentElement!==document.body)document.body.appendChild(style);
  };
@@ -50449,21 +50422,20 @@ html body .nd-hold-card small{font-size:11px!important;}
    return node;
   };
   const display=(message,working=false)=>{const node=feedback();if(node){node.textContent=message;node.dataset.state=working?'working':'error';}};
-  // A native invalid form used to swallow the submit event without visible feedback.
-  modal.addEventListener('click',e=>{
-   const btn=e.target.closest('#proAppointmentSave');if(!btn)return;
-   const form=document.getElementById('proAppointmentForm');if(!form||btn.disabled)return;
-   e.preventDefault();e.stopPropagation();
-   form.noValidate=true;
+  // Validate at the submit boundary, never intercept a click and resubmit it.
+  // Reentrant requestSubmit used to fire competing handlers and lose feedback.
+  modal.addEventListener('submit',e=>{
+   const form=e.target;if(form?.id!=='proAppointmentForm')return;
+   const btn=document.getElementById('proAppointmentSave');if(!btn)return;
    const val=name=>String(form.elements[name]?.value||'').trim();
-   if(!val('customer')){display('请先选择顾客。');return;}
-   if(!val('service')){display('请先选择护理项目。');return;}
+   const fail=message=>{e.preventDefault();e.stopImmediatePropagation();display(message);};
+   if(!val('customer')){fail('请先选择顾客。');return;}
+   if(!val('service')){fail('请先选择护理项目。');return;}
    // Technician assignments are managed by the multi-guest picker, not always
    // mirrored into the legacy hidden employee select. Let form.onsubmit check them.
-   if(!val('date')||!val('time')){display('请先选择预约日期和时间。');return;}
-   if(!Number.isFinite(Number(val('duration')))||Number(val('duration'))<=0){display('护理时长未能自动读取，请重新选择护理。');return;}
+   if(!val('date')||!val('time')){fail('请先选择预约日期和时间。');return;}
+   if(!Number.isFinite(Number(val('duration')))||Number(val('duration'))<=0){fail('护理时长未能自动读取，请重新选择护理。');return;}
    display('正在保存预约，请稍候…',true);
-   try{form.requestSubmit(btn)}catch(error){display('无法提交预约：'+String(error?.message||error));}
   },true);
   // Keep a visible failure message if the booking module rejects the submission.
   modal.addEventListener('submit',e=>{
@@ -53554,37 +53526,9 @@ html body #ndProBookingModal #proAppointmentForm .nd-ref-tab-body .pro-field[dat
 html body #ndProBookingModal #proAppointmentForm .nd-ref-tab-body .pro-field[data-ref-kind="room"]{margin-top:0!important}
 </style>
 <script id="nd-booking-therapist-submit-sync-v120">
-(()=>{'use strict';
- const init=()=>{
-  const modal=document.getElementById('ndProBookingModal');
-  if(!modal||modal.dataset.ndTherapistSync120)return;
-  modal.dataset.ndTherapistSync120='1';
-  const form=document.getElementById('proAppointmentForm');
-  const report=msg=>{
-   let node=document.getElementById('ndBookingSaveFeedbackV39');
-   if(!node){node=document.createElement('div');node.id='ndBookingSaveFeedbackV39';node.className='nd-booking-save-feedback-v39';document.getElementById('proAppointmentSave')?.insertAdjacentElement('afterend',node)}
-   node.textContent=msg;node.dataset.state='error';node.setAttribute('role','alert');
-  };
-  modal.addEventListener('click',e=>{
-   if(!e.target.closest('#proAppointmentSave'))return;
-   const select=form?.elements?.employee;
-   if(!select||form.dataset.ndSpecial==='1')return;
-   const control=form.querySelector('.nd-staff-compact');
-   const displayed=String(control?.textContent||'').replace(/^✓\s*/,'').split(' · ')[0].trim();
-   const current=select.selectedOptions?.[0];
-   if(!select.value&&displayed&&displayed!=='选择服务员工'){
-    const matching=[...select.options].filter(o=>o.value&&!o.disabled&&o.textContent.trim().split(' · ')[0]===displayed);
-    if(matching.length===1){select.value=matching[0].value;select.dispatchEvent(new Event('change',{bubbles:true}));}
-   }
-   if(!select.value || select.selectedOptions?.[0]?.disabled){
-    e.preventDefault();e.stopImmediatePropagation();
-    report('当前技师未有效选中或该时间已无空档，请重新选择技师后确认。');
-    control?.focus();
-   }
-  },true);
- };
- if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});else init();
-})();
+/* Multi-guest worker selections are validated by the authoritative form
+   handler; the legacy single-select check blocked valid reservations. */
+(()=>{'use strict';})();
 </script>
 <style id="nd-premium-booking-design-v121">
 /* Unified warm-white and sophisticated taupe booking visual treatment. */
@@ -53677,3 +53621,100 @@ html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is
 <script id="nd-owner-minimal-order-v124">
 (()=>{const apply=()=>{const s=document.getElementById('nd-order-owner-minimal-v124');if(s)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();
 </script>
+<style id="nd-new-booking-person-icon-v125">
+html body #ndProBookingModal #proAppointmentForm .proref-phone-row > .proref-icon{
+ display:grid!important;place-items:center!important;flex:0 0 30px!important;
+ width:30px!important;height:30px!important;min-width:30px!important;min-height:30px!important;
+ padding:0!important;margin:0!important;border-radius:9px!important;
+ background:#f1ece3!important;border:1px solid #dfd3c0!important;
+ color:#887357!important;box-shadow:none!important;font-size:0!important;
+}
+html body #ndProBookingModal #proAppointmentForm .proref-phone-row > .proref-icon svg{
+ display:block!important;flex:none!important;width:20px!important;height:20px!important;
+ stroke:#887357!important;fill:none!important;overflow:visible!important;
+}
+html body #ndProBookingModal #proAppointmentForm .proref-phone-row .proref-find#proRefSearch{
+ display:grid!important;place-items:center!important;flex:0 0 38px!important;
+ width:38px!important;height:38px!important;min-height:38px!important;
+ padding:0!important;margin:0!important;line-height:1!important;
+ border:0!important;background:transparent!important;box-shadow:none!important;
+ color:#846e54!important;
+}
+html body #ndProBookingModal #proAppointmentForm .proref-phone-row .proref-find#proRefSearch svg{
+ display:block!important;width:22px!important;height:22px!important;
+ stroke:#846e54!important;stroke-width:2!important;fill:none!important;
+}
+</style>
+<script id="nd-new-booking-person-icon-order-v125">
+(()=>{const apply=()=>{const s=document.getElementById('nd-new-booking-person-icon-v125');if(s)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();
+</script>
+<style id="nd-calendar-booking-typography-v126">
+/* Appointment-board cards: one consistent scale and centered content. */
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking {
+  display:flex!important;
+  flex-direction:column!important;
+  align-items:center!important;
+  justify-content:flex-start!important;
+  text-align:center!important;
+  gap:3px!important;
+  padding:6px 5px!important;
+  font-size:9px!important;
+  line-height:1.25!important;
+  letter-spacing:0!important;
+  box-sizing:border-box!important;
+  overflow:hidden!important;
+}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking > strong,
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking > span:not(.nd-order-state-badge),
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking > small,
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking .nd-booked-by {
+  display:block!important;
+  width:100%!important;
+  max-width:100%!important;
+  margin-left:auto!important;
+  margin-right:auto!important;
+  text-align:center!important;
+  letter-spacing:0!important;
+  overflow-wrap:anywhere!important;
+  word-break:break-word!important;
+  box-sizing:border-box!important;
+}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking > strong {
+  font-size:10px!important;
+  font-weight:700!important;
+  line-height:1.2!important;
+  padding-inline:12px!important;
+}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking > span:not(.nd-order-state-badge) {
+  font-size:9px!important;
+  font-weight:600!important;
+  line-height:1.25!important;
+  display:-webkit-box!important;
+  -webkit-box-orient:vertical!important;
+  -webkit-line-clamp:3!important;
+  overflow:hidden!important;
+}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking > small,
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking .nd-booked-by {
+  font-size:8px!important;
+  font-weight:500!important;
+  line-height:1.25!important;
+}
+/* Beat the older universal descendant rules that otherwise reset font sizes. */
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking > strong:not(svg):not(svg *) {
+  font-size:10px!important;
+  line-height:1.2!important;
+  text-align:center!important;
+}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking > span:not(.nd-order-state-badge):not(svg):not(svg *) {
+  font-size:9px!important;
+  line-height:1.25!important;
+  text-align:center!important;
+}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking > small:not(svg):not(svg *),
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking .nd-booked-by:not(svg):not(svg *) {
+  font-size:8px!important;
+  line-height:1.25!important;
+  text-align:center!important;
+}
+</style>
