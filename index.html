@@ -44667,7 +44667,32 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
    if(x.type==='service'&&(onlineMenu.some(o=>o.sku===String(x.sku))||onlineNames.has(normalize(name))))return null;
    return {id:'csv:'+x.type+':'+String(x.sku),sku:String(x.sku),name,alt:String(x.section||'')+' '+String(x.folder||''),section:x.type==='member_card'?'会员卡':String(x.section||'').trim(),folder:x.type==='member_card'?String(x.folder||x.section||'会员卡').trim():String(x.folder||'').trim(),category:x.type==='service'?categoryForService(name,x.section):x.type,duration:Number(x.duration||0),price,source:x.source==='cloud'?'cloud':'csv',type:x.type,credits:Number(x.credits||0),points:Number(x.points||0),freePoint:Number(x.free_point||0),vouchers:Array.isArray(x.vouchers)?x.vouchers:[]};
  }).filter(Boolean)];
- for(const x of menu){if(x.type==='service'){x.section=String(x.section||'').trim()||'未分类';x.folder=String(x.folder||'').trim()||'其他';}}
+ // Original product CSV is the authoritative taxonomy for imported SKUs.
+ // Cloud edits can update prices/names without accidentally scattering a brand
+ // into a blank or unrelated category.
+ const legacyProductsBySku=new Map(ndProProductCsv.filter(x=>x.sku).map(x=>[String(x.sku),x]));
+ const legacyProductsByName=new Map(ndProProductCsv.filter(x=>x.name).map(x=>[normalize(x.name),x]));
+ const productCategoryFromName=name=>{
+   const n=String(name||'');
+   if(/CLARENA/i.test(n))return 'CLARENA';
+   if(/CARECELLA/i.test(n))return 'CARECELLA';
+   if(/AMTHYS/i.test(n))return 'AMTHYS';
+   if(/AMYLEE|AMLEE|DEEP\s*(?:SKIN|CARE)?/i.test(n))return 'AMYLEE/DEEP';
+   if(/NMN|IROSE|胶原蛋白|膠原蛋白|口服/i.test(n))return '口服保养品';
+   return '';
+ };
+ for(const x of menu){
+   if(x.type==='service'){x.section=String(x.section||'').trim()||'未分类';x.folder=String(x.folder||'').trim()||'其他';}
+   if(x.type==='product'){
+     const old=legacyProductsBySku.get(String(x.sku))||legacyProductsByName.get(normalize(x.name));
+     const original=String(old?.section||'').trim();
+     const inferred=productCategoryFromName(x.name);
+     if(original&&original!=='赠品')x.section=original;
+     else if(inferred)x.section=inferred;
+     else if(!String(x.section||'').trim())x.section='其他产品';
+     if(old?.folder&&!String(x.folder||'').trim())x.folder=old.folder;
+   }
+ }
  const promoKind=x=>{const name=String(x.name||'');const context=[x.section,x.folder,name].join(' ');return /promo/i.test(name)?'PROMOTION':/优惠|特价|促销|新年|春节|周年庆|圣诞|情人节|开业|活动|campaign|christmas|new year|anniversary/i.test(context)?'活动优惠':/promo/i.test(context)||x.category==='promotion'?'PROMOTION':'';};
  const isPromo=x=>x.type==='service'&&!!promoKind(x);
  for(const x of menu){if(isPromo(x)){const kind=promoKind(x);const originalFolder=x.folder;const originalSection=x.section;x.category='promotion';x.section=kind;const m=String(x.name+' '+x.folder).match(/(\d+(?:\.\d+)?)\s*(min|分钟|hr|小时)/i);const n=Number(x.duration)|| (m?Number(m[1])*(/hr|小时/i.test(m[2])?60:1):0);x.folder=kind==='活动优惠'?( [originalFolder,originalSection,x.name].map(v=>String(v||'').match(/新年|春节|周年庆|圣诞|情人节|开业|Christmas|New Year|Anniversary/i)?.[0]).find(Boolean)|| (originalFolder&&!/promo|^\d+\s*min/i.test(originalFolder)?originalFolder:'其他活动优惠')):(n?n+' MIN':'未设置时长');}}
@@ -45518,11 +45543,11 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
     layer.querySelector('[data-line-redeem-clear]')?.addEventListener('click',()=>{lineRedeemKinds.delete(id);creditChoices.delete(id);if(matchingLineCoupons(line).some(c=>String(c.id)===walletCouponId))walletCouponId='';holdOrder();close();render();});
     modal.append(layer);
    });
-   modal.querySelectorAll('[data-sale-cat]').forEach(b=>b.onclick=()=>{memberWalletExclusiveMode=b.dataset.saleCat==='member';cat=b.dataset.saleCat;subcat='all';serviceSection='all';serviceFolder='all';duration='all';render();});
-   modal.querySelectorAll('[data-sale-service-section]').forEach(b=>b.onclick=()=>{if(cat!=='custom'&&!memberWalletExclusiveMode&&b.dataset.saleServiceSection==='会员卡专享')return;serviceSection=memberWalletExclusiveMode&&serviceSection===b.dataset.saleServiceSection?'all':b.dataset.saleServiceSection;serviceFolder='all';duration='all';render();});
+   modal.querySelectorAll('[data-sale-cat]').forEach(b=>b.onclick=()=>{memberWalletExclusiveMode=b.dataset.saleCat==='member';cat=b.dataset.saleCat;subcat='all';serviceSection='all';serviceFolder='all';duration='all';query='';favoritesOnly=false;render();});
+   modal.querySelectorAll('[data-sale-service-section]').forEach(b=>b.onclick=()=>{if(cat!=='custom'&&!memberWalletExclusiveMode&&b.dataset.saleServiceSection==='会员卡专享')return;serviceSection=memberWalletExclusiveMode&&serviceSection===b.dataset.saleServiceSection?'all':b.dataset.saleServiceSection;serviceFolder='all';duration='all';query='';favoritesOnly=false;render();});
    modal.querySelectorAll('[data-sale-service-folder]').forEach(b=>b.onclick=()=>{serviceFolder=b.dataset.saleServiceFolder;render();});
    modal.querySelectorAll('[data-sale-subcat]').forEach(b=>b.onclick=()=>{subcat=b.dataset.saleSubcat;render();});
-   modal.querySelectorAll('[data-sale-product-section]').forEach(b=>b.onclick=()=>{serviceSection=b.dataset.saleProductSection;serviceFolder='all';render();});
+   modal.querySelectorAll('[data-sale-product-section]').forEach(b=>b.onclick=()=>{serviceSection=b.dataset.saleProductSection;serviceFolder='all';query='';favoritesOnly=false;render();});
    modal.querySelectorAll('[data-sale-product-folder]').forEach(b=>b.onclick=()=>{serviceFolder=b.dataset.saleProductFolder;render();});
    modal.querySelectorAll('[data-sale-duration]').forEach(b=>b.onclick=()=>{duration=b.dataset.saleDuration==='all'?'all':Number(b.dataset.saleDuration);render();});
    modal.querySelector('[data-sale-show-all]')?.addEventListener('click',()=>{cat='service';subcat='all';serviceSection='all';serviceFolder='all';duration='all';query='';render();});
