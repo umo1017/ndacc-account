@@ -44111,7 +44111,7 @@ let ndOpenGuestServicePicker=null;
    <div class="nd-service-results"></div><footer><button type="button" data-save>保存</button></footer>
   </section>`;
   document.body.appendChild(sheet);
-  let category='PROMOTION',subcategory='全部',minutes='全部',search='',tagMode=false,chosen='',quantity=1,memberMode=false,hasMemberCard=false;
+  let category='PROMOTION',subcategory='全部',minutes='全部',search='',tagMode=false,chosen='',quantity=1,memberMode=false,hasMemberCard=false,onlyPlaceholder=false;
   const resultHost=sheet.querySelector('.nd-service-results');
   const catHost=sheet.querySelector('.nd-service-categories');
   const subHost=document.createElement('nav');subHost.className='nd-service-subcategories';subHost.setAttribute('aria-label','护理子分类');catHost.after(subHost);
@@ -44119,6 +44119,10 @@ let ndOpenGuestServicePicker=null;
   const searchWrap=sheet.querySelector('.nd-service-search');
   const searchInput=searchWrap.querySelector('input');
   const escPicker=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  // A small local counter keeps frequently tapped service cards near the top.
+  const pickerTapKey='nd-beta-booking-service-taps-v38';
+  const readPickerTaps=()=>{try{const value=JSON.parse(localStorage.getItem(pickerTapKey)||'{}');return value&&typeof value==='object'?value:{}}catch{return {}}};
+  const countPickerTap=name=>{try{const taps=readPickerTaps();taps[name]=Math.min(99999,(Number(taps[name])||0)+1);localStorage.setItem(pickerTapKey,JSON.stringify(taps))}catch{}};
   const categoryOf=item=>String(item.section_name||item.section||'').trim();
   const serviceSeriesTitle=name=>String(name||'').replace(/(?:30|45|60|75|90|120|150|180)\s*(?:min(?:ute)?s?|分钟|分鐘|分)/ig,' ').replace(/(?:1|1\.5|2|2\.5|3)\s*(?:h(?:ou)?rs?|小时|小時)/ig,' ').replace(/\s+/g,' ').replace(/^[\s\-–()（）|｜]+|[\s\-–()（）|｜]+$/g,'').trim()||String(name||'');
   const compactServiceCategory=x=>{const values=[x.category,x.folder].map(v=>String(v||'').trim()),season=values.find(v=>/圣诞|聖誕|christmas|新年|春节|春節|中秋|节日|節日|季节|季節|开业|開業|opening|seasonal/i.test(v));if(season)return season;const s=values.join(' ');return /优惠|促销|promotion|promo/i.test(s)?'优惠':/私人护理|private\s*(?:care|treatment)/i.test(s)?'私人护理':/美容|beauty|facial/i.test(s)?'美容':/添加|add\s*on|加购|加購/i.test(s)?'添加 ADD ON':/私人|private/i.test(s)?'私人项目':/泡澡|bath|jacuzzi/i.test(s)?'泡澡':/其他|other/i.test(s)?'其他':'';};
@@ -44142,7 +44146,7 @@ let ndOpenGuestServicePicker=null;
     const raw=matched?.price??(item.source==='csv'?item.catalog_price:null);
     const duration=Number(item.duration_minutes||0)||Number(name.match(/(15|20|30|45|60|75|90|120|150|180)\s*(?:min|分钟|分鐘)/i)?.[1]||0);
     return {name,duration,price:raw==null||raw===''?null:Number(raw),category:categoryOf(item),folder:String(item.folder_name||item.folder||'').trim(),originalCategory:String(item.category_name||item.category||''),originalSection:String(item.section_name||item.section||''),tags:String(item.tags||item.service_type||''),memberExclusive:item.is_member_exclusive===true||item.member_exclusive===true,image:item.image_url||item.image||item.photo_url||null};
-   }).filter(Boolean);
+   }).filter(Boolean).concat([30,60,90,120].map(duration=>({name:'未选护理 '+duration+' MIN',duration,price:null,category:'服务',folder:'未选护理',originalCategory:'服务',originalSection:'服务',tags:'',memberExclusive:false,bookingPlaceholder:true})));
   };
   function updateLaunch(){const text=select.selectedOptions[0]?.textContent||'';launch.querySelector('.nd-service-launch-current').textContent=select.value?text:'请选择护理';}
   function draw(){
@@ -44150,14 +44154,18 @@ let ndOpenGuestServicePicker=null;
    const all=entries().filter(x=>(memberMode?hasMemberCard&&isMemberService(x):!isMemberService(x)));
    const isPromo=x=>mainCategory(x)==='PROMOTION'||/\bPROMO(?:TION)?\b|优惠|促销/i.test([x.name,x.folder,x.originalCategory].join(' '));
    if(category!=='PROMOTION'&&category!=='SERVICE')category='PROMOTION';
-   catHost.replaceChildren();catHost.hidden=memberMode;subHost.replaceChildren();subHost.hidden=true;durationHost.replaceChildren();durationHost.hidden=true;
-   if(!memberMode)for(const [key,label] of [['PROMOTION','优惠'],['SERVICE','服务']]){const button=document.createElement('button');button.type='button';button.textContent=label;button.className=category===key?'active':'';button.setAttribute('aria-pressed',String(category===key));button.onclick=()=>{category=key;draw();resultHost.scrollTop=0;};catHost.append(button);}
-   const selected=all.filter(x=>memberMode||(category==='PROMOTION'?isPromo(x):!isPromo(x)));
-   const shown=selected.filter(x=>!search||[x.name,x.folder].join(' ').toLowerCase().includes(search.toLowerCase()));
+   catHost.replaceChildren();catHost.hidden=memberMode;subHost.replaceChildren();subHost.hidden=true;durationHost.replaceChildren();durationHost.hidden=false;
+   if(!memberMode){const shortcut=document.createElement('button');shortcut.type='button';shortcut.className='nd-booking-unselected-shortcut'+(onlyPlaceholder?' active':'');shortcut.innerHTML='<span aria-hidden="true">◷</span> 未选护理';shortcut.title='未选护理 · 30 / 60 / 90 / 120 MIN';shortcut.setAttribute('aria-pressed',String(onlyPlaceholder));shortcut.onclick=()=>{onlyPlaceholder=!onlyPlaceholder;category='SERVICE';minutes='全部';draw();resultHost.scrollTop=0;};catHost.append(shortcut);}
+   if(!memberMode)for(const [key,label] of [['PROMOTION','优惠'],['SERVICE','服务']]){const button=document.createElement('button');button.type='button';button.textContent=label;button.className=category===key&&!onlyPlaceholder?'active':'';button.setAttribute('aria-pressed',String(category===key&&!onlyPlaceholder));button.onclick=()=>{onlyPlaceholder=false;category=key;minutes='全部';draw();resultHost.scrollTop=0;};catHost.append(button);}
+   const selected=all.filter(x=>memberMode||(onlyPlaceholder?x.bookingPlaceholder:(category==='PROMOTION'?isPromo(x):!isPromo(x)&&!x.bookingPlaceholder)));
+   const availableMinutes=[...new Set(selected.map(x=>x.duration).filter(x=>x>0))].sort((a,b)=>onlyPlaceholder?a-b:b-a);
+   if(minutes!=='全部'&&!availableMinutes.includes(Number(minutes)))minutes='全部';
+   for(const m of ['全部',...availableMinutes]){const button=document.createElement('button');button.type='button';button.textContent=m==='全部'?'母分类 / 全部':m+' 分钟';button.className=String(minutes)===String(m)?'active':'';button.setAttribute('aria-pressed',String(minutes)===String(m));button.onclick=()=>{minutes=m;draw();resultHost.scrollTop=0;};durationHost.append(button);}
+   const shown=selected.filter(x=>(minutes==='全部'||x.duration===Number(minutes))&&(!search||[x.name,x.folder].join(' ').toLowerCase().includes(search.toLowerCase())));
    resultHost.replaceChildren();if(!shown.length){const p=document.createElement('p');p.className='nd-service-empty';p.textContent='暂无护理项目';resultHost.append(p);return;}
    const grid=document.createElement('div');grid.className='nd-booking-flat-grid';const frag=document.createDocumentFragment();
    const displayName=name=>{const raw=String(name||'').replace(/\(?PROMO(?:TION)?\)?/gi,'').replace(/\b(?:15|20|30|45|60|75|90|120|150|180)\s*MIN\b/gi,'').replace(/^[\s|｜()（）\-–]+|[\s|｜()（）\-–]+$/g,'').trim();const zh=(raw.match(/[\u3400-\u9fff]+/g)||[]).join(' ').trim();return raw.length>35&&zh?zh:raw||name;};
-   shown.sort((a,b)=>b.duration-a.duration||a.name.localeCompare(b.name,'zh')).forEach(item=>{const button=document.createElement('button');button.type='button';button.className='nd-booking-flat-card'+(chosen===item.name?' selected':'');const price=item.price==null?'RM —':'RM '+item.price.toFixed(2);button.innerHTML='<strong class="nd-booking-flat-name">'+escPicker(displayName(item.name))+'</strong><span class="nd-booking-flat-minute">'+escPicker(item.duration>0?item.duration+' MIN':'— MIN')+'</span><b class="nd-booking-flat-price">'+escPicker(price)+'</b>';button.title=item.name;button.setAttribute('aria-label',item.name+' '+price);button.onclick=()=>{chosen=item.name;quantity=1;resultHost.querySelectorAll('.nd-booking-flat-card.selected').forEach(x=>x.classList.remove('selected'));button.classList.add('selected');};frag.append(button);});grid.append(frag);resultHost.append(grid);
+   const taps=readPickerTaps();shown.sort((a,b)=>onlyPlaceholder?a.duration-b.duration:(Number(taps[b.name])||0)-(Number(taps[a.name])||0)||b.duration-a.duration).forEach(item=>{const button=document.createElement('button');button.type='button';button.className='nd-booking-flat-card'+(chosen===item.name?' selected':'');const price=item.price==null?'RM —':'RM '+item.price.toFixed(2);const promo=isPromo(item);button.innerHTML='<strong class="nd-booking-flat-name">'+(promo?'<span class="nd-booking-promo-prefix">PROMO</span>':'')+escPicker(displayName(item.name))+'</strong><span class="nd-booking-flat-minute">'+escPicker(item.duration>0?item.duration+' MIN':'— MIN')+'</span><b class="nd-booking-flat-price">'+escPicker(price)+'</b>';button.title=item.name;button.setAttribute('aria-label',item.name+' '+price);button.onclick=()=>{chosen=item.name;quantity=1;countPickerTap(item.name);resultHost.querySelectorAll('.nd-booking-flat-card.selected').forEach(x=>x.classList.remove('selected'));button.classList.add('selected');};frag.append(button);});grid.append(frag);resultHost.append(grid);
   }
   function close(){sheet.querySelector('.nd-picker-benefits')?.remove();++servicePickerSerial;sheet.hidden=true;document.body.classList.remove('nd-service-picker-open');chosen='';}
   new MutationObserver(()=>{if(!pickerContext&&el('ndProBookingModal').hidden&&!sheet.hidden)close()}).observe(el('ndProBookingModal'),{attributes:true,attributeFilter:['hidden']});
@@ -44184,7 +44192,7 @@ let ndOpenGuestServicePicker=null;
   ndOpenGuestServicePicker=(target=select,context=null)=>{
    pickerTarget=target;pickerContext=context;
    const serial=++servicePickerSerial;
-   chosen=target.value||'';quantity=1;category='PROMOTION';subcategory='全部';minutes='全部';tagMode=false;memberMode=false;hasMemberCard=false;memberButton.disabled=true;memberButton.classList.remove('active');sheet.querySelector('.nd-service-picker-header>strong').textContent='选择服务';search='';searchInput.value='';searchWrap.hidden=true;
+   chosen=target.value||'';quantity=1;category='PROMOTION';subcategory='全部';minutes='全部';tagMode=false;memberMode=false;onlyPlaceholder=false;hasMemberCard=false;memberButton.disabled=true;memberButton.classList.remove('active');sheet.querySelector('.nd-service-picker-header>strong').textContent='选择服务';search='';searchInput.value='';searchWrap.hidden=true;
    sheet.querySelector('[data-tag]').classList.remove('active');sheet.hidden=false;document.body.classList.add('nd-service-picker-open');
    // Show the existing catalog immediately; network refresh must not make a tap look inert.
    draw();
@@ -44217,7 +44225,7 @@ let ndOpenGuestServicePicker=null;
  };
   sheet.querySelector('[data-search]').onclick=()=>{searchWrap.hidden=!searchWrap.hidden;if(!searchWrap.hidden)searchInput.focus();else {search='';searchInput.value='';draw()}};
   searchInput.oninput=()=>{search=searchInput.value.trim();draw()};
-  sheet.querySelector('[data-save]').onclick=()=>{if(quantity>1){stat('当前预约后台仅支持单项单次护理，请分开预约。',true);alert('当前预约仅支持单项单次护理，请分开预约。');return;}if(chosen){const option=Array.from(pickerTarget.options).find(o=>o.value===chosen);if(option){pickerTarget.value=chosen;pickerTarget.dispatchEvent(new Event('change',{bubbles:true}));updateLaunch();}else{stat('请选择已启用的护理服务。',true);return;}}close()};
+  sheet.querySelector('[data-save]').onclick=()=>{if(quantity>1){stat('当前预约后台仅支持单项单次护理，请分开预约。',true);alert('当前预约仅支持单项单次护理，请分开预约。');return;}if(chosen){let option=Array.from(pickerTarget.options).find(o=>o.value===chosen);const placeholder=chosen.match(/^未选护理 (30|60|90|120) MIN$/);if(!option&&placeholder){option=new Option(chosen,chosen);option.dataset.duration=placeholder[1];option.dataset.bookingPlaceholder='true';pickerTarget.add(option);}if(option){pickerTarget.value=chosen;pickerTarget.dispatchEvent(new Event('change',{bubbles:true}));updateLaunch();}else{stat('请选择已启用的护理服务。',true);return;}}close()};
   select.addEventListener('change',updateLaunch);updateLaunch();
  }
 }
@@ -52718,3 +52726,40 @@ html body .nd-booking-detail .nd-booking-detail-sheet .nd-detail-note-card .nd-d
 html body .nd-booking-detail .nd-booking-detail-sheet>.nd-detail-bottom-bar{display:flex!important;flex:0 0 auto!important;position:relative!important;bottom:auto!important;width:100%!important;min-height:50px!important;margin:0!important;padding:5px 15px max(5px,env(safe-area-inset-bottom))!important;border:0!important;border-radius:0!important;background:#f4f4f6!important;box-shadow:none!important}
 html body .nd-booking-detail .nd-booking-detail-sheet>.nd-detail-bottom-bar button{background:transparent!important;box-shadow:none!important}
 </style>
+<style id="nd-booking-mobile-layout-fix-v37">
+/* Keep the native date/time pickers accessible without double-rendered ghost labels. */
+html body #ndProBookingModal #proAppointmentForm .proref-datetime>.pro-field{position:relative!important;isolation:isolate!important;overflow:hidden!important}
+html body #ndProBookingModal #proAppointmentForm .proref-datetime>.pro-field input[type="date"],html body #ndProBookingModal #proAppointmentForm .proref-datetime>.pro-field input[type="time"]{position:absolute!important;inset:0!important;z-index:2!important;width:100%!important;height:100%!important;min-width:0!important;margin:0!important;padding:0!important;opacity:0!important;color:transparent!important;background:transparent!important;border:0!important;pointer-events:auto!important;cursor:pointer!important}
+html body #ndProBookingModal #proAppointmentForm .proref-datetime>.pro-field :is(.nd-date-render,.nd-time-render){position:relative!important;z-index:1!important;display:block!important;width:100%!important;margin:0!important;padding:0!important;opacity:1!important;visibility:visible!important;font-size:12px!important;font-weight:600!important;color:#36333e!important;line-height:18px!important;pointer-events:none!important}
+html body #ndProBookingModal #proAppointmentForm .proref-datetime>.pro-field:last-child .nd-time-render{text-align:right!important}
+/* Rebuild the member search input as one inset lavender pill. */
+html body #ndProBookingModal #proAppointmentForm .proref-phone-row .proref-phone-input{display:flex!important;align-items:center!important;flex:1 1 auto!important;min-width:0!important;min-height:40px!important;width:auto!important;padding:0 12px!important;border:0!important;border-radius:10px!important;background:#e9e3f3!important;box-shadow:none!important;box-sizing:border-box!important}
+html body #ndProBookingModal #proAppointmentForm .proref-phone-row .proref-phone-input #proCustomerFind{position:static!important;display:block!important;flex:1 1 auto!important;width:100%!important;min-width:0!important;height:38px!important;min-height:38px!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;color:#79659b!important;font-size:12px!important;line-height:38px!important;box-sizing:border-box!important;text-align:left!important}
+html body #ndProBookingModal #proAppointmentForm .proref-phone-row .proref-phone-input #proCustomerFind::placeholder{color:#79659b!important;opacity:1!important}
+/* Remove the oversized blank space below therapist. */
+html body #ndProBookingModal #proAppointmentForm .nd-ref-tab-body .pro-field[data-ref-kind="employee"]{height:54px!important;min-height:54px!important;max-height:54px!important;grid-template-rows:44px!important;align-items:center!important;padding:5px 0!important;margin:0!important;overflow:hidden!important}
+html body #ndProBookingModal #proAppointmentForm .nd-ref-tab-body .pro-field[data-ref-kind="employee"] .nd-appointment-staff-toggle{height:40px!important;min-height:40px!important;max-height:40px!important;overflow:hidden!important}
+html body #ndProBookingModal #proAppointmentForm .nd-ref-tab-body .pro-field[data-ref-kind="employee"] .nd-staff-compact{height:40px!important;min-height:40px!important;max-height:40px!important;margin:0!important}
+html body #ndProBookingModal #proAppointmentForm .nd-ref-tab-body .pro-field[data-ref-kind="room"]{min-height:54px!important;padding:5px 0!important;margin:0!important}
+</style>
+<style id="nd-booking-service-time-tabs-last-v38">
+html body .nd-service-picker .nd-service-durations{display:flex!important;visibility:visible!important;flex:0 0 auto!important;gap:7px!important;align-items:center!important;min-height:48px!important;padding:7px 12px!important;margin:0!important;overflow-x:auto!important;overflow-y:hidden!important;white-space:nowrap!important;scrollbar-width:none!important;-webkit-overflow-scrolling:touch!important;background:#f3f4f6!important}
+html body .nd-service-picker .nd-service-durations::-webkit-scrollbar{display:none!important}
+html body .nd-service-picker .nd-service-durations button{flex:0 0 auto!important;min-height:33px!important;margin:0!important;padding:7px 12px!important;border:1px solid #e1dce9!important;border-radius:9px!important;background:white!important;color:#655a74!important;font-size:12px!important;font-weight:650!important;line-height:18px!important;white-space:nowrap!important}
+html body .nd-service-picker .nd-service-durations button.active{background:#8472a7!important;border-color:#8472a7!important;color:white!important}
+html body .nd-service-picker .nd-booking-promo-prefix{display:inline-block!important;margin-right:6px!important;padding:2px 5px!important;border-radius:5px!important;background:#eee7dd!important;color:#8d704c!important;font-size:10px!important;font-weight:800!important;line-height:14px!important;vertical-align:middle!important}
+html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-name{display:block!important;width:100%!important;overflow-wrap:anywhere!important;line-height:1.4!important;text-align:center!important}
+</style>
+<style id="nd-beta-neutral-bottom-v39">
+html body .nd-service-picker .nd-service-categories{display:flex!important;align-items:center!important;gap:7px!important;min-height:46px!important;padding:6px 12px!important;overflow-x:auto!important;scrollbar-width:none!important;background:#f3f4f6!important}
+html body .nd-service-picker .nd-service-categories .nd-booking-unselected-shortcut{display:inline-flex!important;align-items:center!important;gap:5px!important;flex:0 0 auto!important;min-height:33px!important;padding:6px 9px!important;border-radius:9px!important;border:1px solid #e2dce9!important;background:#fff!important;color:#78669c!important;font-size:12px!important;font-weight:700!important;white-space:nowrap!important}
+html body .nd-service-picker .nd-service-categories .nd-booking-unselected-shortcut.active{color:white!important;background:#8472a7!important;border-color:#8472a7!important}
+/* Neutral, single-layer safe-area background throughout the beta. */
+html:has(#ndProBetaPage),body:has(#ndProBetaPage){background-color:#f3f4f6!important;background-image:none!important}
+html body :is(#ndProBetaPage,#ndProBookingModal,#ndProAppointmentSale,#ndProRestModal,#ndProProfileOverlay,#ndProMemberHome,#ndMemberLayout,#ndBookingMemberSheet,.nd-service-picker,.nd-booking-detail){background-color:#f3f4f6!important;background-image:none!important}
+html body :is(#ndProBetaPage,#ndProBookingModal,#ndProAppointmentSale,#ndProRestModal,#ndProProfileOverlay,.nd-service-picker,.nd-booking-detail) :is(.nd-ref-bottom-spacer,.nd-service-picker-sheet,.pro-booking-panel,.nd-detail-bottom-bar){background-color:#f3f4f6!important;background-image:none!important}
+html body .nd-service-picker .nd-service-picker-sheet>footer{background:#f3f4f6!important;box-shadow:none!important}
+html body #ndProBookingModal #proAppointmentForm .proref-actions{background:transparent!important;box-shadow:none!important}
+html body .nd-booking-detail .nd-booking-detail-sheet>.nd-detail-bottom-bar{background:#f3f4f6!important}
+</style>
+<script id="nd-beta-neutral-mobile-chrome-v39">(()=>{const boot=()=>{let meta=document.querySelector('meta[name="theme-color"]');if(!meta){meta=document.createElement('meta');meta.name='theme-color';document.head.append(meta);}const neutral='#f3f4f6';const apply=()=>{if(document.getElementById('ndProBetaPage')){if(meta.getAttribute('content')!==neutral)meta.setAttribute('content',neutral);document.documentElement.style.backgroundColor=neutral;}};new MutationObserver(apply).observe(meta,{attributes:true,attributeFilter:['content']});apply();};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();})();</script>
