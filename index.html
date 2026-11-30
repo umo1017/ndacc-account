@@ -35881,8 +35881,9 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 <script id="nd-staff-performance-v1">
 (function(){'use strict';
 const $=id=>document.getElementById(id), root=$('ndStaffPerformancePanel'), tab=$('ndStaffPerformanceBtn');if(!root||!tab)return;
-const defs={complaint:[['poor_technique','Poor Technique / 手法不好'],['short_time','Time Shortening / 服务时间不足'],['poor_attitude','Poor Attitude / 态度不好'],['heavy_pressure','Too Much Pressure / 力度太重'],['light_pressure','Insufficient Pressure / 力度太轻'],['communication','Poor Communication / 沟通不好'],['late_service','Late Service / 服务迟到'],['hygiene','Hygiene Issue / 卫生问题'],['unprofessional','Unprofessional Behaviour / 不专业行为'],['requesting_tips','Requesting Tips / 向顾客索取小费']],compliment:[['good_technique','Good Technique / 手法很好'],['good_attitude','Good Attitude / 态度很好'],['good_service','Excellent Service / 服务很好'],['professional','Professional Service / 专业服务'],['punctual','On-Time Service / 准时服务']]};
+const defs={complaint:[['poor_technique','Poor Technique / 手法不好'],['short_time','Time Shortening / 服务时间不足'],['poor_attitude','Poor Attitude / 态度不好'],['heavy_pressure','Too Much Pressure / 力度太重'],['light_pressure','Insufficient Pressure / 力度太轻'],['communication','Poor Communication / 沟通不好'],['late_service','Late Service / 服务迟到'],['hygiene','Hygiene Issue / 卫生问题'],['unprofessional','Unprofessional Behaviour / 不专业行为'],['requesting_tips','Requesting Tips / 向顾客索取小费']],compliment:[['good_technique','Good Technique / 手法很好'],['good_attitude','Good Attitude / 态度很好'],['good_service','Excellent Service / 服务很好'],['professional','Professional Service / 专业服务'],['punctual','On-Time Service / 准时服务'],['chinese_fluent','华语很好'],['malay_fluent','马来语很好'],['strong_pressure','大力'],['gentle_pressure','轻柔'],['good_skill','技术好'],['speaks_chinese','会华语'],['speaks_english','会英语'],['speaks_malay','会马来语'],['young','年轻']]};
 const safe=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const issueLabel=code=>String(code||'').startsWith('custom:')?String(code).slice(7):(Object.values(defs).flat().find(a=>a[0]===code)?.[1]||code);
 const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
 let type='complaint', records=[],loading=false, active=false, performanceEmployees=[],performanceStaffLoaded=false;
 let spBonusRows=[],spBonusExcluded=new Set(),spBonusManager=null,spBonusReady=false,spBonusError='',spBonusRequest=0;
@@ -35950,8 +35951,8 @@ function renderBonusAssessment(){
 }
 function render(){if(!$('spSummary'))return;renderBonusAssessment();const data=visibleRows(),counts=new Map();for(const r of data){const key=String(r.staff_id),v=counts.get(key)||{complaint:0,compliment:0,issues:{}};v[r.feedback_type]++;for(const issue of r.issue_codes||[])v.issues[issue]=(v.issues[issue]||0)+1;counts.set(key,v)}
 const employees=staffList().filter(e=>String(e.outlet||'').trim().toLowerCase()===$('spBranch').value.toLowerCase()&&(!$('spFilterStaff').value||String(e.id)===$('spFilterStaff').value));
-$('spSummary').innerHTML=`<div class="sp-table-wrap"><table><thead><tr><th>Staff</th><th>Complaints</th><th>Compliments</th><th>Issue Breakdown</th></tr></thead><tbody>${employees.map(e=>{const v=counts.get(String(e.id))||{complaint:0,compliment:0,issues:{}};const breakdown=Object.entries(v.issues).map(([k,n])=>`${safe(Object.values(defs).flat().find(a=>a[0]===k)?.[1]||k)}: ${n}`).join(' · ')||'—';return `<tr><td>${safe(e.name||e.id)}</td><td><span class="sp-count sp-bad">${v.complaint}</span></td><td><span class="sp-count sp-good">${v.compliment}</span></td><td>${breakdown}</td></tr>`}).join('')||'<tr><td colspan="4">No staff found.</td></tr>'}</tbody></table></div>`;
-const names=new Map(staffList().map(e=>[String(e.id),e.name||e.id]));$('spHistory').innerHTML=`<div class="sp-table-wrap"><table><thead><tr><th>Date</th><th>Staff</th><th>Type</th><th>Issues</th><th>Customer Tel</th><th></th></tr></thead><tbody>${data.slice().sort((a,b)=>String(b.feedback_date).localeCompare(String(a.feedback_date))).map(r=>`<tr><td>${safe(r.feedback_date)}</td><td>${safe(names.get(String(r.staff_id))||r.staff_id)}</td><td><span class="sp-count ${r.feedback_type==='complaint'?'sp-bad':'sp-good'}">${safe(r.feedback_type)}</span></td><td>${(r.issue_codes||[]).map(k=>safe(Object.values(defs).flat().find(a=>a[0]===k)?.[1]||k)).join(', ')}</td><td>${safe(r.customer_name||'—')}</td><td>${isAdmin()?`<button type="button" class="sp-btn" data-sp-delete="${safe(r.id)}">Delete</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6">No records found.</td></tr>'}</tbody></table></div>`;
+$('spSummary').innerHTML=`<div class="sp-table-wrap"><table><thead><tr><th>Staff</th><th>Complaints</th><th>Compliments</th><th>Issue Breakdown</th></tr></thead><tbody>${employees.map(e=>{const v=counts.get(String(e.id))||{complaint:0,compliment:0,issues:{}};const breakdown=Object.entries(v.issues).map(([k,n])=>`${safe(issueLabel(k))}: ${n}`).join(' · ')||'—';return `<tr><td>${safe(e.name||e.id)}</td><td><span class="sp-count sp-bad">${v.complaint}</span></td><td><span class="sp-count sp-good">${v.compliment}</span></td><td>${breakdown}</td></tr>`}).join('')||'<tr><td colspan="4">No staff found.</td></tr>'}</tbody></table></div>`;
+const names=new Map(staffList().map(e=>[String(e.id),e.name||e.id]));$('spHistory').innerHTML=`<div class="sp-table-wrap"><table><thead><tr><th>Date</th><th>Staff</th><th>Type</th><th>Issues</th><th>Customer Tel</th><th></th></tr></thead><tbody>${data.slice().sort((a,b)=>String(b.feedback_date).localeCompare(String(a.feedback_date))).map(r=>`<tr><td>${safe(r.feedback_date)}</td><td>${safe(names.get(String(r.staff_id))||r.staff_id)}</td><td><span class="sp-count ${r.feedback_type==='complaint'?'sp-bad':'sp-good'}">${safe(r.feedback_type)}</span></td><td>${(r.issue_codes||[]).map(k=>safe(issueLabel(k))).join(', ')}</td><td>${safe(r.customer_name||'—')}</td><td>${isAdmin()?`<button type="button" class="sp-btn" data-sp-delete="${safe(r.id)}">Delete</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6">No records found.</td></tr>'}</tbody></table></div>`;
 $('spHistory').querySelectorAll('[data-sp-delete]').forEach(b=>b.addEventListener('click',()=>remove(b.dataset.spDelete)))}
 async function load(){if(loading||!active)return;const client=db();if(!client){status('Salary database is unavailable.',true);return}loading=true;status('Loading...');try{const {data,error}=await client.from('nd_staff_performance').select('*').order('feedback_date',{ascending:false}).limit(2000);if(error)throw error;records=data||[];status('');render()}catch(e){status('Cannot load performance records: '+(e.message||e),true)}finally{loading=false}}
 async function save(){const client=db();if(!client)return status('Salary database is unavailable.',true);const staffId=$('spStaff').value,branch=$('spBranch').value,date=$('spDate').value,issues=[...$('spChoices').querySelectorAll('input:checked')].map(x=>x.value);if(!staffId||!date||!issues.length)return status('Select a staff member, date and at least one issue.',true);if(!selectableStaff().some(e=>String(e.id)===staffId&&String(e.outlet||'').trim().toLowerCase()===branch.toLowerCase()))return status('Select a current staff member from this branch.',true);const button=$('spSave');button.disabled=true;status('Saving...');try{const {error}=await client.from('nd_staff_performance').insert({branch,staff_id:Number(staffId),feedback_date:date,feedback_type:type,issue_codes:issues,customer_name:$('spCustomer').value.trim()||null});if(error)throw error;status('Record saved.');$('spCustomer').value='';choices();await load();if(window.ndBetaAutoPrefs?.loadFeedback)void window.ndBetaAutoPrefs.loadFeedback()}catch(e){status('Save failed: '+(e.message||e),true)}finally{button.disabled=false}}
@@ -43397,7 +43398,9 @@ function ndHistoryMask(v){let t=String(v||'').replace(/\s/g,'');return t?'••
 function ndHistoryPaymentChips(row){const result=[];const candidates=[['Cash',['cash_amount','cash_paid','paid_cash']],['Credit Card',['card_amount','credit_card_amount','paid_card']],['TNG',['tng_amount','touch_n_go_amount']],['Credit',['wallet_amount','credit_amount','member_credit_used']],['Deposit',['deposit_amount','deposit_used']]];
  for(const [label,keys] of candidates){const val=ndHistoryValue(row,keys,null);if(val!==null&&Number(val)>0)result.push([label,Number(val)]);}
  const details=ndHistoryValue(row,['payment_details','payments','payment_breakdown'],null);
- if(!result.length&&Array.isArray(details))for(const p of details){const v=ndHistoryValue(p,['amount','paid_amount'],null);if(v!=null&&Number(v)>0)result.push([ndHistoryValue(p,['method','payment_method','type'],'Payment'),Number(v)]);}
+ // Detailed payment allocations are authoritative for mixed payments.
+ // Do not count both the individual amount columns and the detail array.
+ if(Array.isArray(details)&&details.length){const detailed=[];for(const p of details){const v=ndHistoryValue(p,['amount','paid_amount','value'],null);if(v!=null&&Number(v)>0)detailed.push([String(ndHistoryValue(p,['method','payment_method','payment_type','type'],'Payment')),Number(v)]);}if(detailed.length)return detailed;}
  if(!result.length){const method=ndHistoryValue(row,['payment_method','pay_method','payment_type'],null);if(method)result.push([method,ndHistoryValue(row,['paid_amount','total_amount'],null)]);}
  return result;
 }
@@ -43420,22 +43423,146 @@ async function ndHistoryFetch(kind,date){const dayStart=date+'T00:00:00+08:00',d
  if(kind==='cash'){const keys=new Set(rows.map(o=>String(ndHistoryValue(o,['order_no','receipt_number','order_number'],'')).trim()).filter(Boolean));rows.push(...legacy.rows.filter(o=>!keys.has(String(o.order_no||'').trim())));rows.sort((a,b)=>new Date(ndHistoryTimestamp(b)||0)-new Date(ndHistoryTimestamp(a)||0));}
  return ndHistoryHydrate(rows);
 }
-function ndHistoryDetail(host,row,kind){let overlay=document.getElementById('ndHistoryDetailOverlay');if(!overlay){overlay=document.createElement('div');overlay.id='ndHistoryDetailOverlay';overlay.className='nd-history-overlay';document.body.appendChild(overlay);}
- const date=ndHistoryTime(ndHistoryTimestamp(row));const customer=ndHistoryValue(row,['customer_name','member_name','name','full_name'],'顾客资料未连接');const phone=ndHistoryValue(row,['customer_phone','phone','mobile','mobile_number'],'');const fields=[['订单编号',ndHistoryValue(row,['order_no','receipt_number','order_number','reference_no','id'],'—')],['日期时间',date],['顾客',customer],['电话',phone||'—'],['分行',ndHistoryValue(row,['branch','outlet'],'—')],['预约员工',ndHistoryValue(row,['booking_staff_name','booked_by_name'],'—')],['服务员工',ndHistoryValue(row,['service_staff_names','staff_name'],'—')],['状态',ndHistoryValue(row,['order_status','payment_status','status'],'—')],['原价',ndHistoryValue(row,['subtotal','subtotal_amount'],null)],['折扣',ndHistoryValue(row,['discount_amount'],null)],['总金额',ndHistoryValue(row,['total_amount','amount'],null)],['已付款',ndHistoryValue(row,['paid_amount'],null)],['未结金额',ndHistoryValue(row,['outstanding_amount','balance_due'],null)]];
- const number=ndHistoryValue(row,['order_no','receipt_number','order_number','reference_no','id'],'—');const receiptNo=/^\d+$/.test(String(number))?'#'+String(number).padStart(10,'0'):'#'+number;const billTotal=ndHistoryValue(row,['total_amount','amount'],null);const paid=ndHistoryPaymentChips(row);const phoneLabel=phone||'电话未记录';
- overlay.innerHTML=`<section class="nd-history-detail nd-history-receipt-reference"><header><button type="button" id="ndHistoryDetailClose" aria-label="关闭">×</button><strong>${ndHistorySafe(receiptNo)}</strong><button type="button" id="ndHistoryDetailPrint" aria-label="更多">•••</button></header><div class="nd-history-detail-scroll"><div class="nd-receipt-customer"><span class="nd-receipt-avatar">👩🏻</span><div><strong>${ndHistorySafe(customer)}</strong><small>${ndHistorySafe(phoneLabel)}</small></div></div><div class="nd-receipt-date"><strong>${ndHistorySafe(date)}</strong><span>编辑</span></div><div class="nd-receipt-section-title">服务</div><div id="ndHistoryDetailItems">正在读取服务记录…</div><div class="nd-receipt-section-title">账单</div><div class="nd-receipt-panel"><div class="nd-receipt-bill-row"><span>收银员</span><strong>${ndHistorySafe(ndHistoryValue(row,['cashier_name','recorded_by_name','created_by_name'],'—'))}</strong></div><div class="nd-receipt-bill-row"><span>数量</span><strong id="ndReceiptQty">—</strong></div><div class="nd-receipt-bill-row"><span>小计</span><strong>${billTotal==null?'—':ndHistoryMoney(billTotal)}</strong></div><div class="nd-receipt-bill-row"><span>总</span><strong>${billTotal==null?'—':ndHistoryMoney(billTotal)}</strong></div></div><div class="nd-receipt-section-title">付款</div>${paid.length?paid.map(p=>`<div class="nd-receipt-panel nd-receipt-payment"><div><strong>${ndHistorySafe(p[0])}</strong><strong>${ndHistoryMoney(p[1])}</strong></div></div>`).join(''):'<div class="nd-receipt-panel">付款方式未记录</div>'}<div class="nd-receipt-section-title">备注</div><div class="nd-receipt-panel nd-receipt-notes">${ndHistorySafe(ndHistoryValue(row,['notes','remark','remarks'],'—'))}</div></div></section>`;
+function ndHistoryDetail(host,row,kind){
+ let overlay=document.getElementById('ndHistoryDetailOverlay');
+ if(!overlay){overlay=document.createElement('div');overlay.id='ndHistoryDetailOverlay';overlay.className='nd-history-overlay';document.body.appendChild(overlay);}
+ const pick=(r,keys,fallback=null)=>ndHistoryValue(r,keys,fallback);
+ const money=v=>v==null||v===''?'—':ndHistoryMoney(v);
+ const safe=v=>ndHistorySafe(v==null?'—':String(v));
+ const number=pick(row,['order_no','receipt_number','order_number','reference_no','id'],'—');
+ const receiptNo=/^\d+$/.test(String(number))?'#'+String(number).padStart(10,'0'):'#'+number;
+ const customer=pick(row,['customer_name','member_name','name','full_name'],'顾客资料未连接');
+ const phone=pick(row,['customer_phone','phone','mobile','mobile_number'],'');
+ const paid=ndHistoryPaymentChips(row);
+ const valueRow=(label,value,cls='')=>value==null||value===''?'':`<div class="nd-receipt-bill-row ${cls}"><span>${label}</span><strong>${safe(value)}</strong></div>`;
+ const subtotal=pick(row,['subtotal','subtotal_amount','original_amount'],null);
+ const discount=pick(row,['discount_amount','total_discount','discount_total'],null);
+ const redemption=pick(row,['wallet_redeemed_amount','wallet_redemption_amount','redeemed_amount','wallet_used_amount'],null);
+ const total=pick(row,['total_amount','amount','grand_total'],null);
+ overlay.innerHTML=`<section class="nd-history-detail nd-history-receipt-reference nd-receipt-v2"><header><button type="button" id="ndHistoryDetailClose" aria-label="返回交易记录">×</button><strong>${safe(receiptNo)}</strong><button type="button" id="ndHistoryDetailPrint" aria-label="打印订单">···</button></header><div class="nd-history-detail-scroll"><div class="nd-receipt-customer"><span class="nd-receipt-avatar">${safe(String(customer).slice(0,1).toUpperCase())}</span><div><strong>${safe(customer)}</strong><small>${safe(phone?ndHistoryMask(phone):'电话未记录')}</small></div></div><div class="nd-receipt-date"><strong>${safe(ndHistoryTime(ndHistoryTimestamp(row)))}</strong><button type="button" id="ndReceiptDateEdit" class="nd-receipt-date-edit">编辑日期</button></div><div class="nd-receipt-section-title">服务项目</div><div id="ndHistoryDetailItems" class="nd-receipt-items">正在读取订单项目…</div><div class="nd-receipt-section-title">账单</div><div class="nd-receipt-panel">${valueRow('收银员',pick(row,['cashier_name','recorded_by_name','created_by_name'],'—'))}<div class="nd-receipt-bill-row"><span>数量</span><strong id="ndReceiptQty">—</strong></div>${valueRow('小计',money(subtotal))}${discount!=null?valueRow('折扣',money(discount),'nd-receipt-discount'):''}${redemption!=null?valueRow('兑换（储值）',money(redemption),'nd-receipt-redemption'):''}${valueRow('总',money(total),'nd-receipt-grand')}</div><div class="nd-receipt-section-title">付款</div>${paid.length?paid.map(p=>`<div class="nd-receipt-panel nd-receipt-payment"><div><strong>${safe(p[0])}</strong><strong>${money(p[1])}</strong></div></div>`).join(''):'<div class="nd-receipt-panel">付款方式未记录</div>'}<div class="nd-receipt-section-title">备注</div><div class="nd-receipt-panel nd-receipt-notes">${safe(pick(row,['notes','remark','remarks'],'暂无备注'))}</div><div class="nd-receipt-footer-number">${safe(receiptNo)} · 已成交订单</div></div></section>`;
+ const voidSlot=overlay.querySelector('.nd-receipt-footer-number');
+ if(voidSlot)voidSlot.insertAdjacentHTML('afterend','<button type="button" class="nd-receipt-void-action" id="ndReceiptVoidAction">作废订单</button>');
  const close=()=>{overlay.hidden=true;overlay.innerHTML='';};overlay.hidden=false;
  overlay.querySelector('#ndHistoryDetailClose').onclick=close;
- overlay.querySelector('#ndHistoryDetailPrint').onclick=()=>window.print();
+ const receiptHeader=overlay.querySelector('.nd-receipt-v2>header');
+ const printButton=overlay.querySelector('#ndHistoryDetailPrint');
+ const receiptIcon=paths=>`<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+ const actions=document.createElement('div');actions.className='nd-receipt-header-actions';
+ printButton.innerHTML=receiptIcon('<path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6z"/>');
+ printButton.title='打印收据';
+ const shareButton=document.createElement('button');shareButton.type='button';shareButton.id='ndHistoryDetailShare';shareButton.title='分享收据';shareButton.setAttribute('aria-label','分享收据');
+ shareButton.innerHTML=receiptIcon('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.7 10.7 6.6-4.4m-6.6 7 6.6 4.4"/>');
+ receiptHeader.appendChild(actions);actions.append(printButton,shareButton);
+ printButton.onclick=()=>window.print();
+ shareButton.onclick=async()=>{
+  const content=[String(receiptNo),`顾客：${customer}`,`日期：${ndHistoryTime(ndHistoryTimestamp(row))}`,`金额：${money(total)}`,`付款：${paid.map(p=>`${p[0]} ${money(p[1])}`).join('、')||'未记录'}`].join('\n');
+  try{
+   if(typeof navigator.share==='function')await navigator.share({title:`收据 ${receiptNo}`,text:content});
+   else if(navigator.clipboard?.writeText){await navigator.clipboard.writeText(content);alert('收据资料已复制，可以粘贴分享。');}
+   else alert('此浏览器不支持直接分享。');
+  }catch(error){if(error?.name!=='AbortError')alert('分享失败，请重试。');}
+ };
+ const orderId=pick(row,['id'],null);
+ const originalDate=ndHistoryTimestamp(row);
+ const requestChange=type=>{
+  const old=overlay.querySelector('#ndReceiptChangeSheet');if(old)old.remove();
+  const isDate=type==='date';
+  const stamp=originalDate?new Date(originalDate):new Date();
+  const value=Number.isFinite(stamp.getTime())?new Date(stamp.getTime()-stamp.getTimezoneOffset()*60000).toISOString().slice(0,16):'';
+  const sheet=document.createElement('div');sheet.id='ndReceiptChangeSheet';sheet.className='nd-receipt-change-mask';
+  sheet.innerHTML=`<form class="nd-receipt-change-form"><div class="nd-receipt-change-head"><strong>${isDate?'申请修改成交日期':'申请作废订单'}</strong><button type="button" data-close aria-label="取消">×</button></div><p>订单 ${safe(receiptNo)} · 提交后保持原记录不变，需管理员验证。</p>${isDate?`<label>新的成交日期与时间<input name="requestedDate" type="datetime-local" value="${value}" required></label>`:''}<label>申请原因（必填）<textarea name="reason" rows="4" required minlength="5" placeholder="请详细说明原因，至少 5 个字"></textarea></label><small class="nd-receipt-request-error" role="status"></small><div class="nd-receipt-change-actions"><button type="button" data-close>取消</button><button type="submit">提交验证</button></div></form>`;
+  overlay.appendChild(sheet);
+  sheet.querySelectorAll('[data-close]').forEach(btn=>btn.onclick=()=>sheet.remove());
+  sheet.onclick=e=>{if(e.target===sheet)sheet.remove();};
+  sheet.querySelector('form').onsubmit=async e=>{
+   e.preventDefault();const f=e.currentTarget;const reason=f.elements.reason.value.trim();const err=f.querySelector('.nd-receipt-request-error');
+   if(reason.length<5){err.textContent='请至少填写 5 个字的原因。';return;}
+   if(!db||!orderId||row._nd_tunai_history){err.textContent='这笔历史订单没有可验证的数据库订单编号，暂不能提交。';return;}
+   const next=isDate?f.elements.requestedDate.value:null;
+   if(isDate&&(!next||!Number.isFinite(Date.parse(next)))){err.textContent='请选择有效的新日期和时间。';return;}
+   if(isDate&&originalDate&&Math.abs(new Date(next).getTime()-new Date(originalDate).getTime())<60000){err.textContent='新日期与原日期相同，无需申请。';return;}
+   const send=f.querySelector('[type="submit"]');send.disabled=true;send.textContent='提交中…';err.textContent='';
+   try{
+    const session=await db.auth.getUser();const applicant=session?.data?.user?.id;
+    if(!applicant)throw Error('请先登录管理员账号。');
+    const payload={order_id:String(orderId),order_number:String(number),request_type:isDate?'change_date':'void',old_value:isDate?String(originalDate||''):null,new_value:next,reason,requested_by:applicant,status:'pending'};
+    const res=await db.from('nd_pro_beta_order_change_requests').insert(payload).select('id').single();
+    if(res.error)throw res.error;
+    sheet.remove();alert('申请已提交，等待管理员验证。原订单保持不变。');
+   }catch(error){err.textContent='未能提交验证申请：'+String(error?.message||error)+'。请先安装订单变更审批数据表。';}
+   finally{send.disabled=false;send.textContent='提交验证';}
+  };
+ };
+ overlay.querySelector('#ndReceiptDateEdit').onclick=()=>requestChange('date');
+ overlay.querySelector('#ndReceiptVoidAction').onclick=()=>requestChange('void');
  overlay.onclick=e=>{if(e.target===overlay)close();};
- const itemBox=overlay.querySelector('#ndHistoryDetailItems');if(!db||kind==='recharge'){itemBox.textContent=kind==='recharge'?'充值记录无服务项目':'无法连接';return;}
- if(row._nd_tunai_history){
-  const items=row._nd_tunai_items||[];
-  itemBox.innerHTML=items.length?items.map(x=>`<div class="nd-receipt-service"><div class="nd-receipt-service-top"><span class="nd-receipt-service-icon">▧</span><div><strong>${ndHistorySafe(ndHistoryValue(x,['item_name','service_name','name','description'],'历史服务'))}</strong><small>${ndHistoryMoney(ndHistoryValue(x,['amount','total','line_total','price'],0))}</small></div><b>${ndHistorySafe(ndHistoryValue(x,['quantity','qty'],1))}</b></div></div>`).join(''):'<div class="nd-receipt-panel">该历史收据未包含逐项服务资料</div>';
-  const qty=overlay.querySelector('#ndReceiptQty');if(qty)qty.textContent=String(row.item_count??items.length??'—');return;
- }
- const id=ndHistoryValue(row,['id'],null);if(id==null){itemBox.textContent='无订单 ID';return;}
- (async()=>{try{const r=await db.from('nd_pro_beta_order_items').select('*').eq('order_id',id).limit(200);if(r.error)throw r.error;if(!itemBox.isConnected)return;const items=r.data||[];itemBox.innerHTML=items.map(x=>{const qty=ndHistoryValue(x,['quantity'],1);const amount=ndHistoryValue(x,['total_amount','line_total','unit_price','price'],null);const staffName=ndHistoryValue(x,['staff_name','employee_name','service_staff_name'],null);return `<div class="nd-receipt-service"><div class="nd-receipt-service-top"><span class="nd-receipt-service-icon">▧</span><div><strong>${ndHistorySafe(ndHistoryValue(x,['item_name','name','service_name','product_name'],'服务项目'))}</strong><small>${amount==null?'—':ndHistoryMoney(amount)}</small></div><b>${ndHistorySafe(qty)}</b></div>${staffName?`<div class="nd-receipt-staff"><span>员工</span><strong>${ndHistorySafe(staffName)}</strong></div>`:''}</div>`}).join('')||'<div class="nd-receipt-panel">没有关联服务记录</div>';const qty=overlay.querySelector('#ndReceiptQty');if(qty)qty.textContent=String(items.reduce((n,x)=>n+(Number(x.quantity)||1),0));}catch(e){if(itemBox.isConnected)itemBox.textContent='项目资料读取失败：'+String(e.message||e);}})();
+ const itemBox=overlay.querySelector('#ndHistoryDetailItems');
+ let visibleItems=[];
+ const editCommission=x=>{
+  const existing=overlay.querySelector('#ndReceiptCommissionSheet');if(existing)existing.remove();
+  const name=pick(x,['item_name','name','service_name','product_name','description'],'订单项目');
+  const staff=pick(x,['staff_name','employee_name','service_staff_name','therapist_name'],'—');
+  const perf=pick(x,['performance_amount','performance'],null);
+  const fee=pick(x,['manual_fee','hand_fee','service_fee','staff_fee'],null);
+  const commission=pick(x,['commission_amount','commission'],null);
+  const rate=pick(x,['commission_rate','commission_percent','performance_rate'],null);
+  const inputValue=v=>v==null?'':safe(v);
+  const sheet=document.createElement('div');sheet.id='ndReceiptCommissionSheet';sheet.className='nd-receipt-change-mask';
+  sheet.innerHTML=`<form class="nd-receipt-change-form nd-receipt-commission-form"><div class="nd-receipt-change-head"><strong>服务员工 · 佣金明细</strong><button type="button" data-close>×</button></div><p>${safe(name)} · 已成交订单 ${safe(receiptNo)}</p><div class="nd-receipt-commission-person"><span>员工</span><strong>${safe(staff)}</strong></div><div class="nd-receipt-commission-fields"><label>表现 RM<input type="number" step="0.01" min="0" name="performance" value="${inputValue(perf)}" placeholder="尚未记录"></label><label>手工费 RM<input type="number" step="0.01" min="0" name="manual_fee" value="${inputValue(fee)}" placeholder="尚未记录"></label><label>佣金比例 %<input type="number" step="0.01" min="0" max="100" name="rate" value="${inputValue(rate)}" placeholder="尚未记录"></label><label>佣金 RM<input type="number" step="0.01" min="0" name="commission" value="${inputValue(commission)}" placeholder="尚未记录"></label></div><label>修改原因（必填）<textarea name="reason" rows="3" required minlength="5" placeholder="说明佣金调整原因"></textarea></label><small class="nd-receipt-request-error" role="status"></small><div class="nd-receipt-change-actions"><button type="button" data-close>取消</button><button type="submit">提交验证</button></div></form>`;
+  overlay.appendChild(sheet);
+  sheet.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>sheet.remove());
+  sheet.onclick=e=>{if(e.target===sheet)sheet.remove();};
+  sheet.querySelector('form').onsubmit=async e=>{
+   e.preventDefault();const form=e.currentTarget,err=form.querySelector('.nd-receipt-request-error');
+   const reason=form.elements.reason.value.trim();if(reason.length<5){err.textContent='请填写至少 5 个字的原因。';return;}
+   const changes={};for(const key of ['performance','manual_fee','rate','commission']){
+    const raw=form.elements[key].value.trim();if(raw&&(!Number.isFinite(Number(raw))||Number(raw)<0||(key==='rate'&&Number(raw)>100))){err.textContent='请检查输入金额和佣金比例。';return;}
+    changes[key]=raw===''?null:Number(raw);
+   }
+   const originals={performance:perf,manual_fee:fee,rate,commission};
+   if(!Object.entries(changes).some(([key,value])=>value!==null&&(originals[key]==null||value!==Number(originals[key])))){err.textContent='请先修改至少一个佣金数值。';return;}
+   const id=pick(row,['id'],null),itemId=pick(x,['id'],null);
+   if(!db||!id||!itemId||row._nd_tunai_history){err.textContent='该历史项目没有可验证的订单项目编号，无法提交佣金修改。';return;}
+   const submit=form.querySelector('[type=submit]');submit.disabled=true;submit.textContent='提交中…';err.textContent='';
+   try{
+    const auth=await db.auth.getUser(),userId=auth?.data?.user?.id;if(!userId)throw Error('请先登录管理员账号。');
+    const old={staff,performance:perf,manual_fee:fee,rate,commission};
+    const request={order_id:String(id),order_number:String(number),request_type:'edit_commission',old_value:JSON.stringify(old),new_value:JSON.stringify({item_id:itemId,staff,...changes}),reason,requested_by:userId,status:'pending'};
+    const res=await db.from('nd_pro_beta_order_change_requests').insert(request).select('id').single();if(res.error)throw res.error;
+    sheet.remove();alert('佣金修改申请已提交，等待验证；当前佣金及工资未改变。');
+   }catch(error){err.textContent='提交失败：'+String(error?.message||error)+'。请检查审批表是否已更新。';}
+   finally{submit.disabled=false;submit.textContent='提交验证';}
+  };
+ };
+ const itemCard=x=>{
+  const name=pick(x,['item_name','name','service_name','product_name','description'],'订单项目');
+  const qty=pick(x,['quantity','qty'],1);
+  const amount=pick(x,['unit_price','price','amount','total_amount','line_total','total'],null);
+  const discountValue=pick(x,['discount_amount','discount','item_discount'],null);
+  const staff=pick(x,['staff_name','employee_name','service_staff_name','therapist_name'],'—');
+  const performance=pick(x,['performance_amount','performance','commission_amount','commission'],null);
+  const manual=pick(x,['manual_fee','hand_fee','service_fee','staff_fee'],null);
+  const wallet=pick(x,['wallet_redeemed_amount','wallet_used_amount','redemption_amount'],null);
+  return `<article class="nd-receipt-service"><div class="nd-receipt-service-top"><span class="nd-receipt-service-icon">✦</span><div class="nd-receipt-service-text"><strong>${safe(name)}</strong><div class="nd-receipt-price-line"><b>${money(amount)}</b>${discountValue!=null&&Number(discountValue)>0?`<em class="nd-receipt-discount-chip">折扣 ${money(discountValue)}</em>`:''}${wallet!=null&&Number(wallet)>0?'<em class="nd-receipt-wallet-chip">储值</em>':''}</div></div><b class="nd-receipt-quantity">${safe(qty)}</b></div><button type="button" class="nd-receipt-staff-grid" data-receipt-employee="${visibleItems.indexOf(x)}" aria-label="查看员工及编辑佣金"><div><span>员工</span><strong>${safe(staff)}</strong></div><div><span>表现</span><strong>${money(performance)}</strong></div><div><span>手工费</span><strong>${money(manual)}</strong></div></button></article>`;
+ };
+ const fillItems=items=>{
+  if(!itemBox.isConnected)return;
+  visibleItems=items||[];
+  const packages=[],services=[];
+  (items||[]).forEach(x=>{
+   const label=String(pick(x,['item_name','name','service_name','product_name','description'],'')).toLowerCase();
+   const type=String(pick(x,['item_type','type','category','product_type'],'')).toLowerCase();
+   (/package|bundle|top\s?up|recharge|储值|配套|会员卡/.test(type+' '+label)?packages:services).push(x);
+  });
+  itemBox.innerHTML=services.map(itemCard).join('')||'<div class="nd-receipt-panel">没有服务项目</div>';
+  if(packages.length)itemBox.insertAdjacentHTML('afterend',`<div class="nd-receipt-section-title">配套／储值</div><div class="nd-receipt-items">${packages.map(itemCard).join('')}</div>`);
+  overlay.querySelectorAll('[data-receipt-employee]').forEach(button=>button.onclick=()=>{const x=visibleItems[Number(button.dataset.receiptEmployee)];if(x)editCommission(x);});
+  const q=overlay.querySelector('#ndReceiptQty');if(q)q.textContent=String((items||[]).reduce((n,x)=>n+(Number(pick(x,['quantity','qty'],1))||1),0));
+ };
+ if(row._nd_tunai_history){fillItems(row._nd_tunai_items||[]);return;}
+ if(!db||kind==='recharge'){fillItems(kind==='recharge'?[{item_name:pick(row,['description','reference_no','type'],'储值充值'),quantity:1,amount:pick(row,['amount','total_amount'],null)}]:[]);return;}
+ const id=pick(row,['id'],null);if(id==null){fillItems([]);return;}
+ (async()=>{try{const r=await db.from('nd_pro_beta_order_items').select('*').eq('order_id',id).limit(200);if(r.error)throw r.error;fillItems(r.data||[]);}catch(e){if(itemBox.isConnected)itemBox.textContent='项目资料读取失败：'+String(e.message||e);}})();
 }
 function renderCustomerHistory(host){const kinds=[['cash','总收款额'],['recharge','储值'],['debt','欠款']];const [yy,mm,dd]=ndHistoryDate.split('-');host.innerHTML=`<section class="nd-history-page nd-history-ref nd-history-list-reference"><header class="nd-history-head"><button type="button" id="ndHistBack" aria-label="返回">‹</button><div class="nd-history-heading"><strong>${ndHistoryKind==='cash'?'总收款额':ndHistoryKind==='recharge'?'储值':'欠款'}</strong><small id="ndHistMethodTitle"></small></div><div class="nd-history-date"><button type="button" id="ndHistPrev" aria-label="上一日">‹</button><label for="ndHistDate">${dd}/${mm}/${yy}</label><input type="date" id="ndHistDate" value="${ndHistoryDate}"><button type="button" id="ndHistNext" aria-label="下一日">›</button></div></header><nav class="nd-history-tabs">${kinds.map(([k,label])=>`<button type="button" data-history-kind="${k}" class="${k===ndHistoryKind?'on':''}">${label}</button>`).join('')}</nav><nav class="nd-history-methods" id="ndHistMethods" aria-label="付款方式筛选"></nav><div class="nd-history-summary" id="ndHistorySummary"></div><div class="nd-history-cards" id="ndHistoryRows">正在读取数据库…</div></section>`;
  host.querySelector('#ndHistBack').onclick=()=>{active='daily_report';ndReportDate=ndHistoryDate;render()};
@@ -43481,8 +43608,18 @@ function ndReports(host){
  host.onchange=e=>{if(e.target.type==='month'&&e.target.value&&host.querySelector('.ndr')){state.month=e.target.value;draw();}};draw();
 }
 
+function ndDailyReportRecords(title,rows,kind='cash'){
+ let layer=document.getElementById('ndDailyReportRecords');
+ if(!layer){layer=document.createElement('div');layer.id='ndDailyReportRecords';document.body.appendChild(layer);}
+ layer.className='nd-history-overlay nd-daily-records-overlay';layer.hidden=false;
+ layer.innerHTML=`<section class="nd-daily-records-dialog" role="dialog" aria-modal="true" aria-label="${ndHistorySafe(title)}"><header><button type="button" data-close aria-label="关闭">×</button><strong>${ndHistorySafe(title)}</strong><span>${rows.length} 笔</span></header><div class="nd-daily-records-scroll">${rows.length?rows.map((r,i)=>ndHistoryCard(r,kind,i)).join(''):'<p class="nd-history-empty">当天没有对应记录</p>'}</div></section>`;
+ const close=()=>{layer.hidden=true;layer.innerHTML='';};
+ layer.querySelector('[data-close]').onclick=close;
+ layer.onclick=e=>{if(e.target===layer)close();};
+ layer.querySelectorAll('[data-history-index]').forEach(b=>b.onclick=()=>ndHistoryDetail(null,rows[Number(b.dataset.historyIndex)],kind));
+}
 function renderDailyReport(host){
- const stats=[['工作',[['🛒','订单','order_count'],['🛍','项目','item_count'],['●','客户','customer_count'],['▣','员工','staff_count']]],['欠款交易',[['🔥','欠款总数','debt_count'],['↻','已收欠款','debt_paid']]],['注册',[['＄','储值','recharge'],['🎁','优惠券','voucher_issued'],['★','积分','points_issued']]],['兑换',[['＄','储值','wallet_redeemed'],['🎁','优惠券','voucher_redeemed'],['★','积分','points_redeemed'],['🎁','礼品卡','gift_redeemed'],['＄','押金','deposit']]]];
+ const stats=[['订单与客户',[['▤','订单数量','order_count'],['♙','客户数量','customer_count']]],['欠款交易',[['▤','欠款交易','debt_count'],['＄','欠款总款','debt_total'],['↻','已收欠款','debt_paid']]],['钱包购买',[['＄','储值','recharge'],['◇','会员卡','membership_purchase'],['♧','优惠券','voucher_issued']]],['钱包被兑换的',[['↻','兑换','wallet_redeemed']]]];
  const readableDate=d=>{const [y,m,day]=d.split('-');return `${day}/${m}/${y}`};
  host.innerHTML=`<div class="nd-ref-report nd-report-screenshot"><header class="nd-ref-report-head"><button type="button" id="ndRptBack" aria-label="返回">‹</button><div class="nd-ref-date"><button type="button" id="ndRptPrev" aria-label="上一天">❮</button><label class="nd-report-date-label" for="ndRptDate">${readableDate(ndReportDate)}</label><input id="ndRptDate" type="date" value="${ndReportDate}" aria-label="日期"><button type="button" id="ndRptNext" aria-label="下一天">❯</button></div><button type="button" id="ndRptPrint" aria-label="打印">▣</button></header><div class="nd-ref-total" role="button" tabindex="0"><strong>总收款额</strong><strong id="ndRptTotal">—</strong></div><div class="nd-ref-payment-rows" id="ndRptPayments"></div><section class="nd-beta-daily-finance"><h2>每日总汇 · Daily Settlement</h2><div class="nd-beta-daily-finance-rows" id="ndBetaDailyFinanceRows">正在读取付款数据…</div><details><summary>Installment Payments ▾</summary><div id="ndBetaInstallments"></div><small>Installments are included in the VISA / MASTER total above.</small></details><details><summary>Other Payment Items ▾</summary><div id="ndBetaOtherPayments"></div></details><div class="nd-beta-daily-finance-actions"><button type="button" data-beta-finance="proof">Card Settlement Receipt *</button><button type="button" data-beta-finance="transfer">Cash Transfer to Bank</button><button type="button" data-beta-finance="balance">Today’s Cash Balance</button></div></section>${stats.map((g,index)=>`<section class="nd-ref-report-group nd-report-group-${index}"><h2>${g[0]}</h2>${g[1].map(v=>`<button type="button" class="nd-ref-report-row" data-report-stat="${v[2]}"><span class="nd-ref-report-ico">${v[0]}</span><span>${v[1]}</span><strong data-stat="${v[2]}">—</strong></button>`).join('')}</section>`).join('')}<div class="nd-ref-report-state" id="ndRptState" aria-live="polite">正在读取数据库…</div></div>`;
  const financeRow=(label,value)=>Number(value)>0?`<div class="nd-beta-finance-row"><span>${label}</span><strong>${ndHistoryMoney(value)}</strong></div>`:'';
@@ -43498,10 +43635,14 @@ function renderDailyReport(host){
  host.querySelector('#ndRptNext').onclick=()=>go(ndShiftDate(ndReportDate,1));
  host.querySelector('#ndRptDate').onchange=e=>{if(e.target.value)go(e.target.value)};
  host.querySelector('#ndRptPrint').onclick=()=>window.print();
- const openReceipts=(kind='cash')=>{ndHistoryDate=ndReportDate;ndHistoryKind=kind;active='customer_history';render()};host.querySelector('.nd-ref-total').onclick=()=>openReceipts();host.querySelector('.nd-ref-total').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openReceipts()}};
- host.querySelectorAll('[data-report-stat]').forEach(b=>b.onclick=()=>{const stat=b.dataset.reportStat;if(stat==='order_count'||stat==='item_count'||stat==='customer_count'||stat==='staff_count')openReceipts('cash');else if(stat.includes('debt'))openReceipts('debt');else if(stat.includes('recharge')||stat.includes('wallet'))openReceipts('recharge')});
+ const openReceipts=(kind='cash')=>{ndHistoryDate=ndReportDate;ndHistoryKind=kind;active='customer_history';render()};
+ let dailyPaidRows=[];
+ const totalButton=host.querySelector('.nd-ref-total');totalButton.hidden=true;
+ totalButton.onclick=()=>ndDailyReportRecords('当天总收款 · 全部交易',dailyPaidRows);
+ totalButton.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();totalButton.click()}};
+ host.querySelectorAll('[data-report-stat]').forEach(b=>b.onclick=()=>{const stat=b.dataset.reportStat;if(stat==='order_count'||stat==='customer_count')openReceipts('cash');else if(stat.includes('debt'))openReceipts('debt');else if(stat.includes('recharge')||stat.includes('wallet')||stat.includes('membership')||stat.includes('voucher'))openReceipts('recharge')});
  (async()=>{
-  const set=(k,v)=>{const e=host.querySelector(`[data-stat="${k}"]`);if(e){e.textContent=v;const n=Number(String(v).replace(/,/g,''));e.closest('.nd-ref-report-row').hidden=!Number.isFinite(n)||n<=0;}};
+  const set=(k,v)=>{const e=host.querySelector(`[data-stat="${k}"]`);if(e){e.textContent=v;const n=Number(String(v).replace(/RM|,/gi,'').trim());e.closest('.nd-ref-report-row').hidden=!Number.isFinite(n)||n<=0;}};
   const hideEmptyGroups=()=>host.querySelectorAll('.nd-ref-report-group').forEach(group=>{group.hidden=![...group.querySelectorAll('.nd-ref-report-row')].some(row=>!row.hidden)});
   host.querySelectorAll('.nd-ref-report-row').forEach(row=>row.hidden=true);
   hideEmptyGroups();
@@ -43519,7 +43660,18 @@ function renderDailyReport(host){
    if(!host.querySelector('#ndRptState'))return;
    set('order_count',String(settled.length+legacyRows.length));
    set('customer_count',String(new Set([...settled.map(o=>o.customer_id).filter(Boolean).map(String),...legacyRows.map(o=>String(o.customer_phone||o.customer_name||o.order_no)).filter(Boolean)]).size));
-   host.querySelector('#ndRptTotal').textContent=ndMoney(amount);
+   const debts=orders.filter(o=>Number(ndHistoryValue(o,['outstanding_amount','balance_due','debt_balance'],0))>0||/partial|unpaid|outstanding|debt/i.test(String(ndHistoryValue(o,['payment_status'],''))));
+   set('debt_count',String(debts.length));
+   const debtBalances=debts.map(o=>ndHistoryValue(o,['outstanding_amount','balance_due','debt_balance'],null));
+   if(debtBalances.some(v=>v!=null&&Number.isFinite(Number(v))))set('debt_total',ndMoney(debtBalances.reduce((n,v)=>n+(Number(v)||0),0)));
+   const debtReceived=orders.map(o=>ndHistoryValue(o,['debt_paid_amount','debt_payment_amount','debt_collected_amount'],null));
+   if(debtReceived.some(v=>v!=null&&Number.isFinite(Number(v))))set('debt_paid',ndMoney(debtReceived.reduce((n,v)=>n+(Number(v)||0),0)));
+   try{const wallet=await ndHistoryFetch('recharge',ndReportDate);if(host.querySelector('#ndRptState')){
+    const amount=wallet.reduce((n,r)=>n+(Number(ndHistoryValue(r,['amount','amount_paid','credit_amount'],0))||0),0);
+    if(amount>0)set('recharge',ndMoney(amount));
+   }}catch(_){/* Wallet totals remain hidden when the ledger cannot be verified. */}
+   dailyPaidRows=[...settled,...legacyRows];
+   totalButton.hidden=!(amount>0);host.querySelector('#ndRptTotal').textContent=ndMoney(amount);
    const paymentMap=new Map();for(const order of [...settled,...legacyRows]){for(const [name,value] of ndHistoryPaymentChips(order)){const n=Number(value);if(Number.isFinite(n)&&n>0)paymentMap.set(name,(paymentMap.get(name)||0)+n)}}
    const allPaid=[...settled,...legacyRows];
    const sumField=keys=>{let found=false,total=0;for(const row of allPaid){const v=ndHistoryValue(row,keys,null);if(v!=null&&v!==''&&Number.isFinite(Number(v))){found=true;total+=Number(v)}}return found?total:null};
@@ -43535,8 +43687,9 @@ function renderDailyReport(host){
    const otherRows=[['Bank Transfer',['bank_transfer']],['Tips',['tips']],['ZFB / ALIPAY',['alipay']],['Online Credit Card',['online_card']],['AMEX',['amex']]].map(([name,keys])=>financeRow(name,amountOf(name,keys))).join('');
    host.querySelector('#ndBetaOtherPayments').innerHTML=otherRows;
    host.querySelector('#ndBetaOtherPayments').closest('details').hidden=!otherRows;
-   host.querySelector('#ndRptPayments').innerHTML=[...paymentMap].map(([name,value])=>`<button type="button" class="nd-report-payment"><span class="nd-report-payment-icon">▣</span><span>${ndHistorySafe(name)}</span><strong>${ndHistoryMoney(value)}</strong></button>`).join('');
-   host.querySelectorAll('.nd-report-payment').forEach(b=>b.onclick=()=>openReceipts('cash'));
+   host.querySelector('#ndRptPayments').innerHTML=[...paymentMap].filter(([,value])=>Number(value)>0).map(([name,value],i)=>`<button type="button" class="nd-report-payment" data-pay-index="${i}"><span>${ndHistorySafe(name)}</span><strong>${ndHistoryMoney(value)}</strong><span aria-hidden="true">›</span></button>`).join('');
+   const methodNames=[...paymentMap].filter(([,value])=>Number(value)>0).map(([name])=>name);
+   host.querySelectorAll('.nd-report-payment').forEach(b=>b.onclick=()=>{const name=methodNames[Number(b.dataset.payIndex)];const matching=dailyPaidRows.filter(row=>ndHistoryPaymentChips(row).some(([method])=>String(method)===String(name)));ndDailyReportRecords(name+' · 交易记录',matching);});
    if(settled.length){const ids=settled.map(o=>o.id).filter(x=>x!=null);if(ids.length){const items=await db.from('nd_pro_beta_order_items').select('order_id,quantity').in('order_id',ids.slice(0,1000)).limit(5000);if(!items.error&&host.querySelector('#ndRptState'))set('item_count',String((items.data||[]).reduce((n,x)=>n+(Number(x.quantity)||1),0)))}}
    hideEmptyGroups();
    state.textContent=legacy.warning||'仅统计已连接的真实订单；未连接的账本以「—」显示。';
@@ -45214,6 +45367,7 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
  let walletCreditOn=false,walletOtherOn=priorDraft?.checkoutDraft?.walletOtherOn||'',walletCouponId=priorDraft?.checkoutDraft?.walletCouponId||'',walletPickerOpen=false,walletPickerKind='优惠券';
  let paymentProcessing=false,paymentSucceeded=false;
  let paymentParts=Array.isArray(priorDraft?.checkoutDraft?.paymentParts)?priorDraft.checkoutDraft.paymentParts.map(p=>({...p})):[],paymentPartCounter=Math.max(0,...paymentParts.map(p=>Number(p.id)||0));paymentMethod=priorDraft?.checkoutDraft?.paymentMethod||'';
+ let paymentTapMethod='',paymentTapAt=0,paymentTapTimer=null;
  const lineRedeemKinds=new Map();
  const creditChoices=new Map(Object.entries(priorDraft?.checkoutDraft?.creditChoices||{}));
  const walletAmounts=new Map(Object.entries(priorDraft?.checkoutDraft?.walletAmounts||{}));const customPay=new Map(Object.entries(priorDraft?.checkoutDraft?.customPay||{}));const inviteChoices=new Set(priorDraft?.checkoutDraft?.inviteChoices||[]);
@@ -45240,9 +45394,9 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
  const lineRedemption=()=>{let creditLeft=creditBalance(),inviteLeft=walletOtherBalance('邀请金'),orderCreditLeft=newOrderCredit();const packageUsed=new Map(),applied=new Map(),batchUsed=new Map();for(const line of items().sort((a,b)=>Number(!!b.voucherSource)-Number(!!a.voucherSource))){if(line.voucherSource){if(line.voucherTemporary){const source=items().find(x=>line.voucherSource.startsWith(x.id+':')&&isOwnedBenefit(x));const part=source&&(benefitEdits.get(source.id)?.lines||source.vouchers||[])[Number(line.voucherSource.slice(source.id.length+1))];const limit=part?Number(part.qty??part.quantity??0)*currentOwnerCount(source):0;const used=packageUsed.get(line.voucherSource)||0;if(used<limit){packageUsed.set(line.voucherSource,used+1);applied.set(line.id,{kind:'本单配套',amount:lineTotal(line),quantity:1,voucherId:line.voucherSource});}}else{const c=availableCoupons().find(c=>String(c.id)===line.voucherSource);const used=packageUsed.get(line.voucherSource)||0;if(c&&used<couponLeft(c)){packageUsed.set(line.voucherSource,used+1);applied.set(line.id,{kind:'优惠券',amount:lineTotal(line),quantity:1,voucherId:line.voucherSource});}}continue;}if(line.type!=='service'||(chosenCoupon()&&matchingLineCoupons(line).some(c=>String(c.id)===walletCouponId)))continue;const kind=lineRedeemKinds.get(line.id);if(isPromo(line))continue;let value=0;if(walletAmounts.has(line.id)){let cap=Math.max(0,lineTotal(line)-(Number(customPay.get(line.id))||0));const parts=[];let inviteAmount=0;for(const [id,n] of Object.entries(walletAmounts.get(line.id)||{})){const r=creditRows().find(r=>r.id===id);if(id==='invite'){inviteAmount=Math.min(cap,inviteLeft,Math.max(0,Number(n)||0));inviteLeft-=inviteAmount;cap-=inviteAmount;continue;}if(!r)continue;const amount=Math.min(cap,Math.max(0,r.balance-(batchUsed.get(id)||0)),Math.max(0,Number(n)||0),r.id.startsWith('pending:')?orderCreditLeft:creditLeft);if(amount<=0)continue;parts.push({batchId:id,amount});batchUsed.set(id,(batchUsed.get(id)||0)+amount);if(id.startsWith('pending:'))orderCreditLeft-=amount;else creditLeft-=amount;cap-=amount;}const batchAmount=parts.reduce((n,p)=>n+p.amount,0);if(batchAmount+inviteAmount>0)applied.set(line.id,{kind:batchAmount?'储值批次':'邀请金',amount:batchAmount+inviteAmount,batchAmount,inviteAmount,parts});continue;}if(kind==='储值批次'||kind==='邀请金'||customPay.has(line.id)||inviteChoices.has(line.id)){let cap=Math.max(0,lineTotal(line)-Math.min(lineTotal(line),Number(customPay.get(line.id)||0)));let batchAmount=0,inviteAmount=0,batchId=null;const r=kind==='储值批次'?creditRows().find(r=>r.id===creditChoices.get(line.id)):null;if(r){batchAmount=Math.min(cap,Math.max(0,r.balance-(batchUsed.get(r.id)||0)),r.id.startsWith('pending:')?orderCreditLeft:creditLeft);batchId=r.id;batchUsed.set(r.id,(batchUsed.get(r.id)||0)+batchAmount);if(r.id.startsWith('pending:'))orderCreditLeft-=batchAmount;else creditLeft-=batchAmount;}if(kind==='邀请金'||inviteChoices.has(line.id)){inviteAmount=Math.min(Math.max(0,cap-batchAmount),inviteLeft);inviteLeft-=inviteAmount;}if(batchAmount+inviteAmount>0)applied.set(line.id,{kind:batchAmount?'储值批次':'邀请金',amount:batchAmount+inviteAmount,batchId,batchAmount,inviteAmount});continue;}if(kind==='储值批次'){const r=creditRows().find(r=>r.id===creditChoices.get(line.id));if(r){value=Math.min(lineTotal(line),Math.max(0,r.balance-(batchUsed.get(r.id)||0)),r.id.startsWith('pending:')?orderCreditLeft:creditLeft);if(value>0){batchUsed.set(r.id,(batchUsed.get(r.id)||0)+value);if(r.id.startsWith('pending:'))orderCreditLeft-=value;else creditLeft-=value;applied.set(line.id,{kind,amount:value,batchId:r.id});}}continue;}if(kind==='储值'){value=Math.min(lineTotal(line),creditLeft);creditLeft-=value;}else if(kind==='邀请金'){value=Math.min(lineTotal(line),inviteLeft);inviteLeft-=value;}else if(kind==='本单储值'){value=Math.min(lineTotal(line),orderCreditLeft);orderCreditLeft-=value;}else if(kind==='本单配套'){const independentUsed=items().filter(x=>x.voucherTemporary&&x.name.trim().toLowerCase()===line.name.trim().toLowerCase()&&applied.has(x.id)).length;const remaining=Math.max(0,newOrderPackageUnits(line)-independentUsed-(packageUsed.get(line.name)||0));const units=Math.min(line.qty,remaining);value=line.qty?lineTotal(line)*units/line.qty:0;packageUsed.set(line.name,(packageUsed.get(line.name)||0)+units);}if(value>0)applied.set(line.id,{kind,amount:value,quantity:kind==='本单配套'&&lineTotal(line)>0?Math.round(value/lineTotal(line)*line.qty):undefined});}return {applied,credit:creditBalance()-creditLeft,invite:walletOtherBalance('邀请金')-inviteLeft,orderCredit:newOrderCredit()-orderCreditLeft,orderPackage:[...applied.values()].filter(x=>x.kind==='本单配套').reduce((n,x)=>n+x.amount,0)};};
  const walletApplied=()=>{const coupon=couponOrderValue();const lines=lineRedemption();const lineCredit=Math.min(lines.credit,Math.max(0,total()-coupon));const lineInvite=Math.min(lines.invite,Math.max(0,total()-coupon-lineCredit));const pending=Math.min(lines.orderCredit+lines.orderPackage,Math.max(0,total()-coupon-lineCredit-lineInvite));const eligible=Math.max(0,items().filter(x=>!isPromo(x)).reduce((n,x)=>n+lineTotal(x),0)-couponDeduction()-coupon-lineCredit-lineInvite-pending);const credit=lineCredit+(walletCreditOn?Math.min(Math.max(0,creditBalance()-lines.credit),eligible):0);const other=lineInvite+(walletOtherOn?Math.min(Math.max(0,walletOtherBalance(walletOtherOn)-(walletOtherOn==='邀请金'?lines.invite:0)),Math.max(0,eligible-(credit-lineCredit))):0);return {coupon,credit,other,pending,remaining:Math.max(0,total()-coupon-credit-other-pending)};};
  const isCashPart=part=>['自定义','exact','round'].includes(part.method);
- const paymentTotals=()=>{const due=walletApplied().remaining,paid=paymentParts.reduce((n,p)=>n+Math.max(0,Number(p.amount)||0),0),change=paymentParts.filter(p=>isCashPart(p)&&!p.asTip).reduce((n,p)=>n+Math.max(0,(Number(p.tender)||0)-(Number(p.amount)||0)),0),tip=paymentParts.filter(p=>isCashPart(p)&&p.asTip).reduce((n,p)=>n+Math.max(0,(Number(p.tender)||0)-(Number(p.amount)||0)),0);return {due,paid,remaining:Math.max(0,Math.round((due-paid)*100)/100),change:Math.round(change*100)/100,tip:Math.round(tip*100)/100,excess:paid>due+0.001,cashShort:paymentParts.some(p=>isCashPart(p)&&(Number(p.tender)||0)+0.001<(Number(p.amount)||0))};};
+ const paymentTotals=()=>{const due=walletApplied().remaining,paid=paymentParts.reduce((n,p)=>n+Math.max(0,Number(p.amount)||0),0),change=paymentParts.filter(p=>isCashPart(p)&&!p.asTip).reduce((n,p)=>n+Math.max(0,(Number(p.tender)||0)-(Number(p.amount)||0)),0),tip=paymentParts.filter(p=>isCashPart(p)&&p.asTip).reduce((n,p)=>n+Math.max(0,(Number(p.tender)||0)-(Number(p.amount)||0)),0),invalid=paymentParts.some(p=>!Number.isFinite(Number(p.amount))||Number(p.amount)<=0||Number(p.tender)<0);return {due,paid,remaining:Math.max(0,Math.round((due-paid)*100)/100),change:Math.round(change*100)/100,tip:Math.round(tip*100)/100,excess:paid>due+0.001,cashShort:invalid||paymentParts.some(p=>isCashPart(p)&&(Number(p.tender)||0)+0.001<(Number(p.amount)||0))};};
  const paymentRequest=()=>{const wallet=walletApplied(),redeemed=lineRedemption(),totals=paymentTotals();return {idempotencyKey:pendingKey,appointmentId:standaloneKey?null:String(a.id),customerId:String(c?.id||''),branch:String(a.branch||''),method:paymentParts.length===1?paymentParts[0].method:'mixed',payments:paymentParts.map(p=>({method:p.method,settlementField:settlementField(p.method),settlementGroup:settlementField(p.method).startsWith('installment')?'visa':settlementField(p.method),amount:Number((Number(p.amount)||0).toFixed(2)),cashReceived:isCashPart(p)?Number((Number(p.tender)||0).toFixed(2)):null,cashChange:isCashPart(p)&&!p.asTip?Number(Math.max(0,(Number(p.tender)||0)-(Number(p.amount)||0)).toFixed(2)):0,tip:isCashPart(p)&&p.asTip?Number(Math.max(0,(Number(p.tender)||0)-(Number(p.amount)||0)).toFixed(2)):0})),tipTotal:totals.tip,changeTotal:totals.change,amountDue:Number(wallet.remaining.toFixed(2)),orderTotal:Number(total().toFixed(2)),walletRedemptions:{existingCredit:wallet.credit,other:wallet.other,coupon:wallet.coupon,sameOrder:wallet.pending},lines:items().map(x=>({id:x.id,name:x.name,type:x.type,quantity:x.qty,price:x.detail.price,lineTotal:lineTotal(x),redeemed:redeemed.applied.get(x.id)||null,beneficiaries:(benefitOwners.get(x.id)||[]).map(owner=>({...owner})),benefitConfig:benefitEdits.get(x.id)||null}))};};
- const confirmPayment=async()=>{if(paymentProcessing||paymentSucceeded)return;if([...lineRedeemKinds.values()].includes('储值批次')){alert('独立储值批次结算尚未连接后台，暂不可确认付款。');return;}const totals=paymentTotals();if(totals.remaining>0.001||totals.excess||totals.cashShort){alert('请核对每一种付款金额及现金实收，必须刚好付清护理应付金额。');return;}if(items().some(x=>isOwnedBenefit(x)&&(benefitOwners.get(x.id)||[]).length<x.qty)){alert('请先完成权益持有人资料');return;}const checkout=window.ndBetaCheckoutPayment;if(typeof checkout!=='function'){alert('目前尚未连接付款及钱包发放后台，不能确认付款或提前发放权益。');return;}paymentProcessing=true;render();try{const reviewOrder=paymentRequest();const receipt=await checkout(reviewOrder);if(receipt?.status!=='paid'||receipt?.verified!==true||receipt?.issued!==true){throw Error('后台尚未确认付款及剩余权益入账');}paymentSucceeded=true;saveCareHistory();window.ndSharedPendingOrders?.remove(pendingKey);close();try{window.ndPaidReviewOpen(receipt,reviewOrder);}catch(reviewError){alert('付款已成功，评价页面打开失败：'+reviewError.message);}}catch(error){alert('未完成付款或权益入账：'+String(error?.message||error));}finally{paymentProcessing=false;if(!paymentSucceeded)render();}};
+ const confirmPayment=async()=>{if(paymentProcessing||paymentSucceeded)return;if([...lineRedeemKinds.values()].includes('储值批次')){alert('独立储值批次结算尚未连接后台，暂不可确认付款。');return;}const totals=paymentTotals();if(totals.remaining>0.001||totals.excess||totals.cashShort){alert('请核对每一种付款金额及现金实收，必须刚好付清护理应付金额。');return;}if(items().some(x=>isOwnedBenefit(x)&&(benefitOwners.get(x.id)||[]).length<x.qty)){alert('请先完成权益持有人资料');return;}const checkout=window.ndBetaCheckoutPayment;if(typeof checkout!=='function'){alert('目前尚未连接付款及钱包发放后台，不能确认付款或提前发放权益。');return;}paymentProcessing=true;render();try{const reviewOrder=paymentRequest();const reviewStaff=[...new Map(items().filter(x=>x.type==='service').flatMap(x=>[...x.detail.workerIds].map(id=>[String(id),{id:String(id),name:workerName(id)||String(id)}]))).values()];const receipt=await checkout(reviewOrder);if(receipt?.status!=='paid'||receipt?.verified!==true||receipt?.issued!==true){throw Error('后台尚未确认付款及剩余权益入账');}paymentSucceeded=true;saveCareHistory();window.ndSharedPendingOrders?.remove(pendingKey);window.ndOpenCustomerReview=()=>openReview74();close();try{window.ndPaidReviewOpen(receipt,{...reviewOrder,reviewStaff,customerPhone:String(c?.phone||'')});}catch(reviewError){alert('付款已成功，评价页面打开失败：'+reviewError.message);}}catch(error){alert('未完成付款或权益入账：'+String(error?.message||error));}finally{paymentProcessing=false;if(!paymentSucceeded)render();}};
  const availableCoupons=()=>Array.isArray(memberEntitlements)?memberEntitlements.filter(x=>{
   const state=String(x.status||x.entitlement_status||'').toLowerCase();
   return ['active','valid','available'].includes(state)&&!x.cancelled_at&&Number(x.remaining_sessions??x.remaining_quantity??x.balance??0)>0&&(!x.expires_at||Date.parse(x.expires_at)>Date.now());
@@ -45638,14 +45792,15 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
  const openReview74=()=>{const shade=document.createElement('div');shade.className='nd74-overlay';const key='nd74-review-drafts';const account=String(window.currentUserEmail||window.currentUser?.email||'').trim().toLowerCase();const read=()=>{try{return JSON.parse(localStorage.getItem(key)||'[]')}catch{return []}};const people=[...new Set(items().filter(x=>x.type==='service').map(x=>careAssignments.get(x.id)||'self'))];let tab='submit';const paint=()=>{const rows=read();shade.innerHTML=`<section class="nd74-sheet"><header><button data-rclose>‹</button><strong>REVIEW REWARDS</strong><span></span></header><nav><button data-rt="submit">提交好评</button><button data-rt="verify">验证记录</button></nav><main><div class="nd74-hero"><small>${esc(c?.full_name||'会员')}</small><strong>RM5 × 2</strong><small>每份有效好评 · 员工 RM3</small></div>${tab==='submit'?people.map(id=>{const person=carePeople().find(p=>p.id===id),identity=String(person?.memberId||c.id)+':'+(person?.memberId||id==='self'?'self':id),exists=rows.some(r=>r.identity===identity);return `<article><strong>${esc(id==='self'?c.full_name:careLabel(id))}</strong><small>${exists?'已有申请':'独立照片证明'}</small>${exists?'':`<input type="file" accept="image/*" data-proof="${esc(id)}"><button data-rsubmit="${esc(id)}">提交验证</button>`}</article>`}).join(''):rows.filter(r=>account==='umo1017@gmail.com'||r.status==='pending').map(r=>`<article><strong>${esc(r.customer)} · ${esc(r.person)}</strong><small>${esc(r.account)} · ${esc(r.status)}</small><img src="${esc(r.proof)}" alt="好评证明">${r.status==='pending'&&account&&account!==r.account?`<button data-rverify="${esc(r.id)}">验证通过（本机演示）</button>`:''}</article>`).join('')}<p>本机草稿 · 正式审核及奖励发放须连接后台</p></main></section>`;shade.querySelector('[data-rclose]').onclick=()=>shade.remove();shade.querySelectorAll('[data-rt]').forEach(b=>b.onclick=()=>{tab=b.dataset.rt;paint()});shade.querySelectorAll('[data-rsubmit]').forEach(b=>b.onclick=async()=>{if(!account||!c?.id)return alert('请先登入并选择会员');const id=b.dataset.rsubmit,f=[...shade.querySelectorAll('[data-proof]')].find(e=>e.dataset.proof===id)?.files[0];if(!f||!f.type.startsWith('image/')||f.size>1500000)return alert('请上传独立照片（不超过1.5MB）');const person=carePeople().find(p=>p.id===id),identity=String(person?.memberId||c.id)+':'+(person?.memberId||id==='self'?'self':id);const proof=await new Promise((resolve,reject)=>{const fr=new FileReader();fr.onload=()=>resolve(fr.result);fr.onerror=reject;fr.readAsDataURL(f)});const rows=read();if(rows.some(r=>r.identity===identity||r.proof===proof))return alert('已有申请或重复照片');rows.push({id:crypto.randomUUID(),identity,customer:c.full_name,person:id==='self'?'本人':careLabel(id),account,proof,status:'pending',order:pendingKey,branch:a.branch});try{localStorage.setItem(key,JSON.stringify(rows));paint()}catch{alert('本机储存不足')}});shade.querySelectorAll('[data-rverify]').forEach(b=>b.onclick=()=>{const rows=read(),r=rows.find(r=>r.id===b.dataset.rverify);if(!r||r.status!=='pending'||!account||account===r.account)return;r.status='verified-local';r.verifier=account;r.verifiedAt=new Date().toISOString();localStorage.setItem(key,JSON.stringify(rows));paint()});};modal.append(shade);paint();};
  const renderCart=()=>`<main class="nd-sale-scroll nd-sale-cart-scroll nd-ref-cart"><div class="nd-ref-cart-card nd-order-summary"><h3>订单明细</h3>${ndBookingBy(bookingAttribution().name)}${items().map(x=>{const benefit=benefitEdits.get(x.id);const packageLines=x.type==='package'&&benefit?.lines?.length?`<div class="nd-cart-package-includes">${benefit.lines.map(l=>`<div><span>${esc(l.name)}</span><b>${Math.max(1,Number(l.qty)||1)*x.qty}</b></div>`).join('')}</div>`:'';return `<div class="nd-order-line">${x.type==='service'?careButton(x):''}<button type="button" class="nd-ref-cart-item" data-sale-edit="${esc(x.id)}"><span class="nd-order-line-info"><span><strong>${esc(x.name)}</strong><small>RM ${money(x.detail.price)}</small></span><b>${x.qty}</b><span class="nd-order-price-stack"><b class="nd-order-blue">RM ${money(lineTotal(x))}</b></span></span></button>${x.voucherSource?`<small class="nd-voucher-line-label">优惠券兑换</small>`:''}${packageLines}${x.type==='service'?`<div class="nd-cart-worker-row"><span class="nd-order-worker">${Array.from(x.detail.workerIds).filter(id=>id!=null&&String(id).trim()!==''&&String(id)!=='0').map(id=>workerName(id)).filter(n=>n&&String(n).trim()!=='0').map(esc).join('、')}</span><button type="button" class="nd-duration-preview" data-nd-line="${esc(x.id)}" data-nd-duration="${esc(x.name)}" data-nd-price="${esc(String(lineTotal(x)/x.qty))}" ${x.qty!==1?'disabled':''}>剩余时长</button>${lineRedeemControls(x)}</div>${inlineCreditRows(x)}`:''}<div class="nd-order-qty"><button type="button" data-sale-minus="${esc(x.id)}">−</button><b>${x.qty}</b>${x.voucherSource?'':`<button type="button" data-sale-add="${esc(x.id)}">＋</button>`}</div></div>`;}).join('')||'<p>未选择项目，请返回选择服务。</p>'}${missingBooking?`<p class="nd-checkout-note">预约项目在菜单中找不到：${esc(missingBooking)}，请手动选择。</p>`:''}</div></main><footer class="nd-order-bottom"><div><span>数量</span><b>${totalQty()}</b></div><div><span>小计</span><b>RM ${money(total())}</b></div><div><span>钱包兑换</span><b>RM ${money(total()-walletApplied().remaining)}</b></div><button type="button" data-sale-payment ${totalQty()?'':'disabled'}>付款：RM ${money(walletApplied().remaining)}</button></footer>`;
  const dailyPaymentFields=()=>Array.from(document.querySelectorAll('label[for]')).filter(l=>{const f=document.getElementById(l.htmlFor);return f?.classList.contains('money-field')&&l.closest('.money-line, #ndExtraPaymentDetails')&&['visa','installment3','installment6','installment12','tng','cash','bedFee','bankTransfer','tips','alipay','onlineCard','amex'].includes(l.htmlFor);}).map(l=>({id:l.htmlFor,label:l.textContent.trim()}));
- const paymentChoices=dailyPaymentFields().map(f=>[f.id==='cash'?'现金':f.id.startsWith('installment')?'卡':'其他',f.id==='cash'?'自定义':f.id,f.label]);
+ const paymentLayout=[{name:'常用',items:[['自定义','CASH'],['tng','TNG'],['visa','VISA / MASTER']]},{name:'分期付款',items:[['installment3','3 MONTHS'],['installment6','6 MONTHS'],['installment12','12 MONTHS']]},{name:'在线',items:[['alipay','ZFB / ALIPAY'],['bedFee','Bed Fee'],['bankTransfer','Bank Transfer'],['tips','Tips']]},{name:'GLOBAL 其他',items:[['onlineCard','Online Credit Card'],['amex','AMEX']]}];
+ const paymentChoices=paymentLayout.flatMap(g=>g.items.map(([id,label])=>[g.name,id,label]));
  const settlementField=method=>['自定义','exact','round'].includes(method)?'cash':({'Credit卡':'visa','Debit卡':'visa','TNG PAYMENT':'tng','3 MONTH INSTALLMENT':'installment3','6 MONTH INSTALLMENT':'installment6','12 MONTH INSTALLMENT':'installment12','ALIPAY':'alipay','Online-credit card':'onlineCard','BANK TRANSFER':'bankTransfer','AMLEE 床位费':'bedFee','其他床位费':'bedFee'})[method]||method;
  const payIcon=group=>group==='卡'?'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></svg>':group==='在线'?'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-4 4-4 14 0 18M12 3c4 4 4 14 0 18"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 10h14M3 8l9-5 9 5M6 10v8M10 10v8M14 10v8M18 10v8"/></svg>';
  const cashMethod=m=>['自定义','exact','round'].includes(m);
  const payPartFor=m=>paymentParts.find(p=>cashMethod(m)?isCashPart(p):p.method===m);
  const cashCapacity=()=>Math.max(0,Math.round((paymentTotals().remaining+paymentParts.filter(isCashPart).reduce((n,p)=>n+(Number(p.amount)||0),0))*100)/100);
  const cashSuggestions=n=>{const first=(Math.floor(n/10)+1)*10;return [first,Math.max(first+10,(Math.floor(n/50)+1)*50)];};
- const renderPayment=()=>{const w=walletApplied(),cash=payPartFor('自定义'),capacity=cashCapacity(),quick=cashSuggestions(capacity);const choices=[['自定义','CASH',null],...quick.map(n=>['自定义','CASH',n]),...paymentChoices.filter(x=>!cashMethod(x[1])).map(x=>[x[1],x[2],null])];return `<main class="nd-sale-scroll nd-payment-screen"><div class="nd-payment-balance"><small>还需付款</small><strong>RM ${money(paymentTotals().remaining)}</strong></div><section class="nd-payment-section"><div class="nd-payment-options nd-v33-pay">${choices.map(([m,label,q])=>{const p=payPartFor(m),active=!!p&&(cashMethod(m)?(q===null?p.quickCash==null:Number(p.quickCash)===q):true),amount=q!==null?q:cashMethod(m)?(active?Number(p.tender):capacity):Number(p?.amount||0);return `<button type="button" data-pay-choice="${esc(m)}" ${q===null?'':`data-cash-quick="${q}"`} class="${active?'active':''}"><span>${esc(label)}</span><b>RM ${money(amount)}</b></button>`;}).join('')}</div></section>${paymentParts.length?`<section class="nd-payment-section nd-mixed-payments"><h3>已选择付款方式</h3>${paymentParts.map(p=>`<div class="nd-payment-part" data-part-row="${p.id}"><div class="nd-payment-part-heading"><strong>${esc(paymentChoices.find(c=>c[1]===p.method)?.[2]||p.method)}</strong><button type="button" data-part-remove="${p.id}">移除</button></div><label>本次支付 (RM)<input data-part-amount="${p.id}" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.amount)}"></label>${isCashPart(p)?`<label>顾客实付现金 (RM)<input data-part-tender="${p.id}" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.tender)}"></label><label class="nd-tip-choice"><input type="checkbox" data-part-tip="${p.id}" ${p.asTip?'checked':''}> 不找零钱，超出金额计入 TIP 小费</label>`:''}</div>`).join('')}<div class="nd-payment-part-summary"><span>还需付款 <b>RM ${money(paymentTotals().remaining)}</b></span><span>找回 <b>RM ${money(paymentTotals().change)}</b></span><span>TIP 小费 <b>RM ${money(paymentTotals().tip)}</b></span></div>${paymentTotals().excess?'<p class="nd-cash-shortfall">付款分配金额超过应付金额，请调整。</p>':''}${paymentTotals().cashShort?'<p class="nd-cash-shortfall">现金实收不能少于本次现金支付金额。</p>':''}</section>`:''}</main><footer class="nd-payment-bottom"><button type="button" data-sale-confirm-payment ${paymentTotals().remaining>0.001||paymentTotals().excess||paymentTotals().cashShort||paymentProcessing||paymentSucceeded?'disabled':''}>${paymentProcessing?'处理中…':(paymentTotals().change>0?'确认付款 · 找零 RM '+money(paymentTotals().change):'确认付款')}</button></footer>`;};
+ const renderPayment=()=>{const totals=paymentTotals();return `<main class="nd-sale-scroll nd-payment-screen"><div class="nd-payment-balance"><small>还需付款</small><strong>RM ${money(totals.remaining)}</strong></div>${paymentLayout.map(group=>`<section class="nd-payment-section nd-pay-method-group"><h3>${esc(group.name)}</h3><div class="nd-payment-options nd-v33-pay nd-pay-method-grid">${group.items.map(([method,label])=>{const part=payPartFor(method),active=!!part,amount=part?Number(part.amount):0;return `<button type="button" data-pay-choice="${esc(method)}" class="${active?'active':''}" aria-pressed="${active}"><span>${esc(label)}</span><b>${active?'RM '+money(amount):'选择付款'}</b></button>`;}).join('')}</div></section>`).join('')}${paymentParts.length?`<section class="nd-payment-section nd-mixed-payments"><h3>已选择付款方式</h3>${paymentParts.map(p=>`<div class="nd-payment-part" data-part-row="${p.id}"><div class="nd-payment-part-heading"><strong>${esc(paymentChoices.find(c=>c[1]===p.method)?.[2]||p.method)}</strong><button type="button" data-part-remove="${p.id}">移除</button></div><label>本次支付 (RM)<input data-part-amount="${p.id}" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.amount)}"></label>${isCashPart(p)?`<label>顾客实付现金 (RM)<input data-part-tender="${p.id}" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(p.tender)}"></label><label class="nd-tip-choice"><input type="checkbox" data-part-tip="${p.id}" ${p.asTip?'checked':''}> 不找零钱，超出金额计入 TIP 小费</label>`:''}</div>`).join('')}<div class="nd-payment-part-summary"><span>还需付款 <b>RM ${money(paymentTotals().remaining)}</b></span><span>找回 <b>RM ${money(paymentTotals().change)}</b></span><span>TIP 小费 <b>RM ${money(paymentTotals().tip)}</b></span></div>${paymentTotals().excess?'<p class="nd-cash-shortfall">付款分配金额超过应付金额，请调整。</p>':''}${paymentTotals().cashShort?'<p class="nd-cash-shortfall">现金实收不能少于本次现金支付金额。</p>':''}</section>`:''}</main><footer class="nd-payment-bottom"><button type="button" data-sale-confirm-payment ${paymentTotals().remaining>0.001||paymentTotals().excess||paymentTotals().cashShort||paymentProcessing||paymentSucceeded?'disabled':''}>${paymentProcessing?'处理中…':(paymentTotals().change>0?'确认付款 · 找零 RM '+money(paymentTotals().change):'确认付款')}</button></footer>`;};
  const ndOrderCommission=(x,w)=>{
  const d=x.detail, sum=lineTotal(x), n=Math.max(1,d.workerIds.size), name=String(x.name||'');
  const beauty=/冰点|冰點|IPL HAIR|HAIR REMOVAL/i.test(name)?50:/洗脸|洗臉|金手指|能量|FACIAL/i.test(name)?40:null;
@@ -45687,7 +45842,16 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
    const grid=modal.querySelector('.nd-sale-products');if(!grid)return;
    const panels=[...grid.querySelectorAll(':scope > .nd-sale-time-series')];
    const sorted=panels.map((panel,i)=>({panel,i,score:popularityScore([...panel.querySelectorAll('[data-sale-add]')])})).sort((x,y)=>y.score-x.score||x.i-y.i);
-   for(const {panel} of sorted)grid.append(panel);
+   // Ranked treatment families and individual treatments are separate lists.
+   const standaloneRegion=grid.querySelector(':scope > .nd-sale-standalone-region');
+   for(const {panel} of sorted)grid.insertBefore(panel,standaloneRegion||null);
+   const individualGrid=standaloneRegion?.querySelector('.nd-sale-standalone-grid');
+   if(individualGrid){
+    [...individualGrid.querySelectorAll(':scope > [data-sale-add]')]
+     .map((button,i)=>({button,i,score:popularityScore([button])}))
+     .sort((a,b)=>b.score-a.score||a.i-b.i)
+     .forEach(({button})=>individualGrid.append(button));
+   }
  };
  const loadPopularity=()=>{
    if(popularityPromise)return popularityPromise;
@@ -45836,7 +46000,7 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
    modal.hidden=false;
    if(totalQty()&&!paymentSucceeded)holdOrder();
    modal.innerHTML=`<section class="nd-sale-shell nd-ref-pos nd-sale-stage-${stage}" role="dialog" aria-modal="true" aria-label="Cart"><header class="nd-sale-head"><button type="button" class="nd-sale-icon" data-sale-back aria-label="返回"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5-7 7 7 7"/></svg></button>${stage==='menu'||stage==='cart'?`<button type="button" class="nd-sale-hold-action" data-sale-holds aria-label="挂单"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="7" width="16" height="14" rx="2"/><path d="M7 4h10"/><circle cx="12" cy="12" r="2.5"/><path d="M7 20v-1a5 5 0 0 1 10 0v1"/></svg><sup>${window.ndSharedPendingOrders?.list().length||0}</sup></button>`:''}<strong>${stage==='holds'?'挂单 ('+(window.ndSharedPendingOrders?.list().length||0)+')':stage==='cart'?esc(c?.full_name||'购物车'):stage==='detail'?esc(items().find(x=>x.id===editingId)?.name||'项目详情'):stage==='payment'?'付款':esc(c?.full_name||'选择项目')}</strong><button type="button" class="nd-sale-icon" data-sale-close aria-label="${stage==='menu'?'删除订单':'关闭'}">${stage==='holds'?'':stage==='menu'?'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h.01M12 12h.01M16 12h.01" stroke-width="3"/></svg>':'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 6 12 12M18 6 6 18"/></svg>'}</button></header>${stage==='menu'?toolbar():''}${stage==='holds'?renderHolds():stage==='detail'?renderDetail():stage==='menu'?renderMenu():stage==='payment'?renderPayment():renderCart()}</section>`;
-   if(stage==='cart'&&c?.id){const title=modal.querySelector('.nd-sale-head>strong');if(title){const b=document.createElement('button');b.className='nd74-review';b.textContent='好评';b.onclick=openReview74;title.append(b);}}
+   if(stage==='cart'&&c?.id){const title=modal.querySelector('.nd-sale-head>strong');if(title){const b=document.createElement('button');b.className='nd74-review';b.textContent='顾客好评';b.onclick=openReview74;title.append(b);}}
    if(stage==='cart'){const button=modal.querySelector('[data-sale-holds]');if(button){const w=cartWalletSnapshot();button.removeAttribute('data-sale-holds');button.setAttribute('aria-label','钱包');button.innerHTML=`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18M16 14h3"/></svg>`;button.onclick=openCartWallet;}}
    if(stage==='menu'){
     // Group timed services by treatment name. Keep every original button and
@@ -45846,7 +46010,7 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
      if(grid){
       // Apply the standalone three-column layout from the actual active menu
       // category, independently of the visual state of the category tabs.
-      grid.classList.toggle('nd-service-three-col-grid',cat==='service'||cat==='wellness');
+      grid.classList.toggle('nd-service-three-col-grid',cat==='service'||cat==='wellness'||cat==='promotion');
       const groups=new Map(),ungrouped=[];
       const titleOf=name=>String(name||'').replace(/(?:30|45|60|75|90|120|150|180)\s*(?:min(?:ute)?s?|分钟|分鐘|分)/ig,' ').replace(/(?:1|1\.5|2|2\.5|3)\s*(?:h(?:ou)?rs?|小时|小時)/ig,' ').replace(/\s+/g,' ').replace(/^[\s\-–()（）]+|[\s\-–()（）]+$/g,'').trim()||String(name||'');
       const compactOf=x=>{const values=[x.section,x.folder,x.name].map(v=>String(v||'').trim()),s=values.join(' ');if(/开业|開業|grand\s*opening|soft\s*opening/i.test(s))return '开业';const season=values.slice(0,2).find(v=>/圣诞|聖誕|christmas|新年|春节|春節|中秋|节日|節日|季节|季節|seasonal/i.test(v));if(season)return season;return /优惠|促销|promotion|promo|special\s*offer/i.test(s)?'优惠':/私人护理|private\s*(?:care|treatment)/i.test(s)?'私人护理':/美容|beauty|facial/i.test(s)?'美容':/添加|add\s*on|加购|加購/i.test(s)?'添加 ADD ON':/私人|private/i.test(s)?'私人项目':/泡澡|bath|jacuzzi/i.test(s)?'泡澡':/其他|other/i.test(s)?'其他':'';};
@@ -45856,8 +46020,8 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
        const reviewed=ndUnifiedMenuMatch(x),compact=reviewed?'':compactOf(x),title=reviewed?(reviewed.section==='添加 ADD ON'?'添加 ADD ON':reviewed.series):(compact||titleOf(x.name)),key=reviewed?reviewed.section+'|'+title.toLowerCase():compact?'activity|'+title.toLowerCase():String(x.section||'')+'|'+title.toLowerCase();
        if(!groups.has(key))groups.set(key,{title,variants:[],compact:!!compact});groups.get(key).variants.push({button,x,duration});
       }
-      if(groups.size){grid.replaceChildren();for(const g of groups.values()){
-       if(g.variants.length===1){const {button,x,duration}=g.variants[0];const raw=String(x.name||'');const chinese=(raw.match(/[\u3400-\u9fff][\u3400-\u9fff\s+·（）()\-]*/g)||[]).join(' ').trim();const name=(chinese||g.title||raw).replace(/\(?PROMO(?:TION)?\)?/gi,'').replace(/\b(?:15|20|30|45|60|75|90|120|150|180)\s*MIN\b/gi,'').replace(/^[\s|｜()（）\-–]+|[\s|｜()（）\-–]+$/g,'').trim()||raw;button.classList.add('nd-sale-single-card');button.title=raw;button.setAttribute('aria-label',raw+' RM '+money(x.price));button.querySelector('.nd-sale-drag-handle')?.remove();const info=button.querySelector('.nd-sale-product-info');if(info)info.innerHTML='<strong class="nd-single-name">'+esc(name)+'</strong><span class="nd-single-duration">'+(duration>0?duration+' MIN':'')+'</span><small class="nd-single-price">RM '+money(x.price)+'</small>';grid.append(button);continue;}
+      if(groups.size){grid.replaceChildren();const standaloneCards=[];for(const g of groups.values()){
+       if(g.variants.length===1){const {button,x,duration}=g.variants[0];const raw=String(x.name||'');const chinese=(raw.match(/[\u3400-\u9fff][\u3400-\u9fff\s+·（）()\-]*/g)||[]).join(' ').trim();const name=(chinese||g.title||raw).replace(/\(?PROMO(?:TION)?\)?/gi,'').replace(/\b(?:15|20|30|45|60|75|90|120|150|180)\s*MIN\b/gi,'').replace(/^[\s|｜()（）\-–]+|[\s|｜()（）\-–]+$/g,'').trim()||raw;button.classList.add('nd-sale-single-card');button.title=raw;button.setAttribute('aria-label',raw+' RM '+money(x.price));button.querySelector('.nd-sale-drag-handle')?.remove();const info=button.querySelector('.nd-sale-product-info');if(info)info.innerHTML='<strong class="nd-single-name">'+esc(name)+'</strong><span class="nd-single-duration">'+(duration>0?duration+' MIN':'')+'</span><small class="nd-single-price">RM '+money(x.price)+'</small>';standaloneCards.push(button);continue;}
        const panel=document.createElement('section');panel.className='nd-sale-time-series';const heading=document.createElement('h4');heading.textContent=g.title;panel.append(heading);
        const choices=document.createElement('div');choices.className='nd-sale-time-choices';
        g.variants.sort((a,b)=>b.duration-a.duration).forEach(({button,x,duration})=>{
@@ -45877,7 +46041,14 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
         }
         button.querySelector('.nd-sale-drag-handle')?.remove();choices.append(button);
        });panel.append(choices);grid.append(panel);
-      }ungrouped.forEach(button=>grid.append(button));}
+      }
+      if(standaloneCards.length){
+       const region=document.createElement('section');region.className='nd-sale-standalone-region';
+       const heading=document.createElement('h4');heading.textContent='单独项目';region.append(heading);
+       const tiles=document.createElement('div');tiles.className='nd-sale-standalone-grid';
+       standaloneCards.forEach(button=>tiles.append(button));region.append(tiles);grid.append(region);
+      }
+      ungrouped.forEach(button=>grid.append(button));}
      }
     }
     if(!['service','wellness','promotion','member'].includes(cat)){
@@ -45963,10 +46134,10 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
    modal.querySelector('[data-sale-add-new]')?.addEventListener('click',()=>{stage='menu';render();});
    modal.querySelector('[data-sale-to-cart]')?.addEventListener('click',()=>{holdOrder();stage='cart';render();});
    modal.querySelector('[data-sale-payment]')?.addEventListener('click',()=>{stage='payment';render();});
-   modal.querySelectorAll('[data-pay-choice]').forEach(b=>b.onclick=()=>{const method=b.dataset.payChoice,cash=cashMethod(method),old=payPartFor(method),quick=b.dataset.cashQuick===undefined?null:Number(b.dataset.cashQuick),limit=cash?cashCapacity():Math.max(0,paymentTotals().remaining+Number(old?.amount||0));const apply=n=>{n=Math.round(Number(n)*100)/100;if(!Number.isFinite(n)||n<0)return;paymentParts=paymentParts.filter(p=>cash?!isCashPart(p):p.method!==method);if(n>0)paymentParts.push({id:old?.id||++paymentPartCounter,method:cash?'自定义':method,amount:money(Math.min(n,limit)),tender:money(cash?n:Math.min(n,limit)),asTip:false,quickCash:quick});paymentMethod=method;holdOrder();render();};const same=!!old&&(!cash||(quick===null?old.quickCash==null:Number(old.quickCash)===quick));if(same){window.ndNumericPopup({title:cash?'CASH':paymentChoices.find(x=>x[1]===method)?.[2]||method,value:cash?old.tender:old.amount,max:cash?Infinity:limit,remaining:limit,onDone:apply});}else if(quick!==null&&limit>0){apply(quick);}else if(limit>0){apply(limit);}});
+   modal.querySelectorAll('[data-pay-choice]').forEach(b=>b.onclick=()=>{const method=b.dataset.payChoice,cash=cashMethod(method),old=payPartFor(method),limit=Math.max(0,paymentTotals().remaining+Number(old?.amount||0)),now=Date.now();const apply=value=>{const n=Math.round(Number(value)*100)/100;if(!Number.isFinite(n)||n<0||n>limit+0.001)return;paymentParts=paymentParts.filter(p=>cash?!isCashPart(p):p.method!==method);if(n>0)paymentParts.push({id:old?.id||++paymentPartCounter,method:cash?'自定义':method,amount:money(n),tender:money(n),asTip:false,quickCash:null});paymentMethod=method;holdOrder();render();};const rapid=paymentTapMethod===method&&now-paymentTapAt<360;clearTimeout(paymentTapTimer);paymentTapTimer=null;paymentTapMethod=method;paymentTapAt=now;if(rapid&&old){paymentTapMethod='';paymentTapAt=0;window.ndNumericPopup({title:paymentChoices.find(x=>x[1]===method)?.[2]||'CASH',value:old.amount,max:limit,remaining:limit,onDone:apply});return;}if(old){paymentTapTimer=setTimeout(()=>{if(stage!=='payment'||paymentTapMethod!==method)return;paymentTapMethod='';paymentTapAt=0;apply(0);},350);return;}if(limit>0)apply(limit);});
    modal.querySelectorAll('[data-part-remove]').forEach(b=>b.onclick=()=>{paymentParts=paymentParts.filter(p=>String(p.id)!==b.dataset.partRemove);render();});
    const refreshPaymentParts=()=>{holdOrder();const totals=paymentTotals(),summary=modal.querySelector('.nd-payment-part-summary'),values=summary?.querySelectorAll('b');if(values?.[0])values[0].textContent='RM '+money(totals.remaining);if(values?.[1])values[1].textContent='RM '+money(totals.change);if(values?.[2])values[2].textContent='RM '+money(totals.tip);const main=modal.querySelector('.nd-payment-balance strong');if(main)main.textContent='RM '+money(totals.remaining);const pay=modal.querySelector('[data-sale-confirm-payment]');if(pay)pay.disabled=totals.remaining>.001||totals.excess||totals.cashShort||paymentProcessing||paymentSucceeded;};
-   modal.querySelectorAll('[data-part-amount]').forEach(input=>{input.addEventListener('input',e=>{const p=paymentParts.find(x=>String(x.id)===e.target.dataset.partAmount);if(p){p.amount=e.target.value;refreshPaymentParts();}});input.addEventListener('change',()=>render());});
+   modal.querySelectorAll('[data-part-amount]').forEach(input=>{input.addEventListener('input',e=>{const p=paymentParts.find(x=>String(x.id)===e.target.dataset.partAmount);if(p){p.amount=e.target.value;refreshPaymentParts();}});input.addEventListener('change',()=>{const p=paymentParts.find(x=>String(x.id)===input.dataset.partAmount);if(p&&Number(p.amount)===0)paymentParts=paymentParts.filter(x=>x!==p);holdOrder();render();});});
    modal.querySelectorAll('[data-part-tender]').forEach(input=>{input.addEventListener('input',e=>{const p=paymentParts.find(x=>String(x.id)===e.target.dataset.partTender);if(p){p.tender=e.target.value;refreshPaymentParts();}});input.addEventListener('change',()=>render());});
    modal.querySelectorAll('[data-part-tip]').forEach(input=>input.addEventListener('change',e=>{const p=paymentParts.find(x=>String(x.id)===e.target.dataset.partTip);if(p){p.asTip=e.target.checked;render();}}));
    modal.querySelector('[data-sale-confirm-payment]')?.addEventListener('click',confirmPayment);
@@ -49193,6 +49364,75 @@ window.ndRenderOrderFlow=function({host,customers=[],services=[],prices=[],branc
 .nd-history-overlay .nd-history-receipt-reference .nd-receipt-payment>div{display:flex!important;flex-direction:column!important;gap:5px!important;font-size:19px!important}
 .nd-history-overlay .nd-history-receipt-reference .nd-receipt-payment strong:first-child{color:#167aff!important}
 .nd-history-overlay .nd-history-receipt-reference .nd-receipt-notes{min-height:80px!important;font-size:16px!important}
+/* Completed receipt: compact, symmetrical cards in the same warm palette as POS. */
+.nd-history-overlay .nd-receipt-v2{background:#f5f3ef!important;color:#3e3a36!important}
+.nd-history-overlay .nd-receipt-v2>header{background:#f5f3ef!important;grid-template-columns:42px minmax(0,1fr) 88px!important;padding:calc(env(safe-area-inset-top) + 10px) 16px 10px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-header-actions{display:flex!important;align-items:center!important;justify-content:flex-end!important;gap:6px!important;min-width:88px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-header-actions button{display:grid!important;place-items:center!important;width:40px!important;height:40px!important;border:1px solid #e5ded3!important;border-radius:12px!important;background:#fff!important;color:#79664d!important;padding:0!important;cursor:pointer!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-header-actions button svg{width:19px!important;height:19px!important}
+.nd-history-overlay .nd-receipt-v2>header strong{font-size:clamp(16px,4.2vw,20px)!important;letter-spacing:.01em;color:#393530!important}
+.nd-history-overlay .nd-receipt-v2>header button{color:#82715c!important;font-size:27px!important;padding:5px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-history-detail-scroll{padding:10px 14px max(42px,env(safe-area-inset-bottom))!important}
+.nd-history-overlay .nd-receipt-v2 :is(.nd-receipt-customer,.nd-receipt-date,.nd-receipt-panel,.nd-receipt-service){border-radius:15px!important;padding:14px!important;margin-bottom:10px!important;border:1px solid #ebe7e1!important;box-shadow:none!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-avatar{width:44px!important;height:44px!important;display:grid!important;place-items:center!important;border-radius:50%!important;background:#ece6db!important;color:#7c6b55!important;font-size:20px!important;flex-shrink:0!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-customer strong{font-size:16px!important;color:#34302c!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-customer small{font-size:13px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-date{font-size:14px!important;gap:9px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-date span{font-size:11px!important;padding:5px 8px!important;white-space:nowrap!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-section-title{font-size:13px!important;color:#978878!important;margin:17px 3px 8px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-service-top{grid-template-columns:38px minmax(0,1fr) 22px!important;gap:10px!important;align-items:start!important;font-size:14px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-service-icon{height:38px!important;width:38px!important;background:#f0eae0!important;color:#8b795e!important;font-size:18px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-service-text{min-width:0!important;display:flex!important;flex-direction:column!important;gap:7px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-service-text strong{font-size:14px!important;line-height:1.45!important;overflow-wrap:anywhere!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-price-line{display:flex!important;gap:5px!important;align-items:center!important;flex-wrap:wrap!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-price-line b{font-size:14px!important;color:#48413a!important;margin-right:auto!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-price-line em{font-size:10px!important;font-style:normal!important;border-radius:7px!important;padding:4px 6px!important;font-weight:750!important;white-space:nowrap!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-discount-chip{background:#e8f3e5!important;color:#4c8a44!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-wallet-chip{background:#fff0da!important;color:#ad7733!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-quantity{color:#a58b65!important;font-size:16px!important;text-align:right!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-staff-grid{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important;padding-top:11px!important;margin-top:12px!important;border-top:1px solid #eee9e2!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-staff-grid>div{display:flex!important;flex-direction:column!important;gap:4px!important;min-width:0!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-staff-grid>div:nth-child(2){text-align:center!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-staff-grid>div:nth-child(3){text-align:right!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-staff-grid span{font-size:11px!important;color:#9b9083!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-staff-grid strong{font-size:13px!important;overflow-wrap:anywhere!important;color:#49413a!important}
+.nd-history-overlay .nd-receipt-v2 button.nd-receipt-staff-grid{box-sizing:border-box!important;width:100%!important;background:transparent!important;border-left:0!important;border-right:0!important;border-bottom:0!important;border-radius:0!important;text-align:left!important;font-family:inherit!important;cursor:pointer!important;min-height:58px!important}
+.nd-history-overlay .nd-receipt-v2 button.nd-receipt-staff-grid:focus-visible{outline:2px solid #9881b0!important;outline-offset:3px!important}
+.nd-receipt-commission-person{display:flex!important;align-items:center!important;justify-content:space-between!important;border-radius:10px!important;background:#f4efe8!important;padding:10px 12px!important;font-size:13px!important}
+.nd-receipt-commission-fields{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:11px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-bill-row{font-size:13px!important;padding:7px 0!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-bill-row strong{font-size:14px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-discount strong{color:#498c48!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-redemption strong{color:#bb7c30!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-grand{border-top:1px solid #ece7dd!important;margin-top:5px!important;padding-top:12px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-payment>div{flex-direction:row!important;justify-content:space-between!important;font-size:14px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-payment strong:first-child{color:#78634f!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-notes{min-height:50px!important;font-size:13px!important;color:#746b61!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-footer-number{text-align:center!important;color:#a49a8d!important;font-size:11px!important;padding:16px 0 25px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-footer-number{padding:16px 0 8px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-void-action{display:block!important;margin:0 auto 30px!important;border:0!important;background:transparent!important;color:#c44d4d!important;font-size:13px!important;font-weight:800!important;padding:13px 22px!important;border-radius:9px!important}
+.nd-history-overlay .nd-receipt-v2 .nd-receipt-date-edit{border:1px solid #e5dbce!important;border-radius:8px!important;background:#f4efe7!important;color:#806c53!important;font-size:12px!important;font-weight:750!important;padding:8px 11px!important;white-space:nowrap!important}
+.nd-receipt-change-mask{position:fixed!important;inset:0!important;z-index:2147483600!important;display:flex!important;align-items:flex-end!important;justify-content:center!important;background:#231c16a1!important;padding:14px!important}
+.nd-receipt-change-form{box-sizing:border-box!important;width:min(100%,480px)!important;background:#fff!important;color:#423b34!important;border-radius:20px!important;padding:20px!important;display:flex!important;flex-direction:column!important;gap:14px!important;box-shadow:0 15px 45px #0002!important}
+.nd-receipt-change-head{display:flex!important;align-items:center!important;justify-content:space-between!important}
+.nd-receipt-change-head strong{font-size:17px!important}
+.nd-receipt-change-head button{font-size:25px!important;border:0!important;background:transparent!important;color:#827465!important}
+.nd-receipt-change-form p{font-size:12px!important;color:#8a7c70!important;margin:0!important}
+.nd-receipt-change-form label{display:flex!important;flex-direction:column!important;gap:7px!important;font-size:13px!important;font-weight:750!important}
+.nd-receipt-change-form :is(input,textarea){box-sizing:border-box!important;width:100%!important;border:1px solid #d9cdbf!important;border-radius:11px!important;background:#faf9f6!important;color:#3d362f!important;padding:12px!important;font:13px system-ui,sans-serif!important;min-height:45px!important}
+.nd-receipt-change-form textarea{min-height:100px!important;resize:vertical!important}
+.nd-receipt-request-error{color:#b44444!important;font-size:12px!important;line-height:1.5!important}
+.nd-receipt-change-actions{display:grid!important;grid-template-columns:1fr 1.6fr!important;gap:9px!important}
+.nd-receipt-change-actions button{border:0!important;border-radius:11px!important;min-height:45px!important;background:#ebe7e0!important;color:#62574d!important;font-weight:750!important;font-size:13px!important}
+.nd-receipt-change-actions button[type=submit]{background:#6d5e51!important;color:#fff!important}
+}
+@media print{
+ body:has(#ndHistoryDetailOverlay:not([hidden]))>*:not(#ndHistoryDetailOverlay){display:none!important}
+ body:has(#ndHistoryDetailOverlay:not([hidden])) #ndHistoryDetailOverlay{position:static!important;display:block!important;width:100%!important;height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;background:#fff!important;padding:0!important;margin:0!important}
+ body:has(#ndHistoryDetailOverlay:not([hidden])) #ndHistoryDetailOverlay .nd-history-detail{position:static!important;display:block!important;width:100%!important;height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;background:#fff!important}
+ body:has(#ndHistoryDetailOverlay:not([hidden])) #ndHistoryDetailOverlay .nd-history-detail-scroll{height:auto!important;max-height:none!important;overflow:visible!important;padding:0!important}
+ body:has(#ndHistoryDetailOverlay:not([hidden])) #ndHistoryDetailOverlay :is(.nd-receipt-header-actions,#ndHistoryDetailClose,#ndReceiptDateEdit,#ndReceiptVoidAction){display:none!important}
+ body:has(#ndHistoryDetailOverlay:not([hidden])) #ndHistoryDetailOverlay .nd-receipt-service{break-inside:avoid!important}
 }
 </style>
 <style id="nd-daily-report-true-reference-20261125">
@@ -51389,6 +51629,18 @@ html body :is(#ndServiceEditorOverlay,#ndBetaIssueNoteDialog,.ndmd) :is(input,te
 #ndProBetaPage .nd-ref-report-group h2{font-size:15px!important;padding:7px 2px 9px!important;margin:0!important;color:#27354c!important}
 #ndProBetaPage .nd-ref-report-row{min-height:49px!important;padding:10px 3px!important;border-bottom:1px solid #eff1f6!important;font-size:12px!important}
 #ndProBetaPage .nd-ref-report-row:last-child{border-bottom:0!important}
+.nd-daily-records-overlay{position:fixed!important;inset:0!important;z-index:2147483000!important;background:#171a20a1!important;display:flex!important;align-items:flex-end!important;justify-content:center!important;padding:0!important}
+.nd-daily-records-overlay[hidden]{display:none!important}
+.nd-daily-records-dialog{width:min(100%,620px);max-height:88dvh;background:#f8f6f1;border-radius:24px 24px 0 0;padding:18px 16px max(18px,env(safe-area-inset-bottom));display:flex;flex-direction:column;color:#544b43;box-shadow:0 -14px 45px #14141422}
+.nd-daily-records-dialog>header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 2px 14px;border-bottom:1px solid #e4dbcf}
+.nd-daily-records-dialog>header strong{font-size:17px;text-align:center}
+.nd-daily-records-dialog>header button{border:1px solid #ded3c4;border-radius:50%;background:#fff;color:#66584b;width:38px;height:38px;font-size:25px}
+.nd-daily-records-dialog>header span{font-size:13px;color:#8f7b63}
+.nd-daily-records-scroll{overflow-y:auto;min-height:80px;padding:12px 0;display:grid;align-content:start;gap:10px}
+.nd-daily-records-scroll .nd-history-card{width:100%;box-sizing:border-box}
+#ndHistoryDetailOverlay{z-index:2147483100!important}
+.nd-history-receipt-reference .nd-receipt-order-no{font-size:13px;font-weight:750;color:#9c8568;text-align:center;padding:4px 0 12px}
+.nd-history-receipt-reference .nd-receipt-date span{color:#6e866b!important;background:#eaf0e7!important}
 /* Full-height beneficiary registration, clean hierarchy and unobstructed form. */
 body .nd-benefit-owner-overlay{align-items:stretch!important;justify-content:center!important;padding:0!important;background:#1e2c435f!important;backdrop-filter:blur(3px)!important}
 body .nd-benefit-owner-sheet{width:100%!important;max-width:620px!important;height:100dvh!important;max-height:100dvh!important;min-height:0!important;margin:0 auto!important;padding:0 17px calc(30px + env(safe-area-inset-bottom,0px))!important;background:#f6f7fb!important;border-radius:0!important;box-shadow:none!important;display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:12px!important;overflow-y:auto!important;overflow-x:hidden!important;scroll-padding-top:70px;scroll-padding-bottom:28px}
@@ -51742,18 +51994,84 @@ html body #ndProBetaPage .nd-ref-home .nd-ref-home-extras{grid-template-columns:
 </style>
 <script id="nd-paid-review-draft">
 window.ndPaidReviewOpen=function(receipt,order){
- if(receipt?.status!=='paid'||receipt?.verified!==true)return;
- const layer=document.createElement('div');layer.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#f4f3f0;overflow:auto;padding:24px 16px;box-sizing:border-box;color:#252525;font:14px system-ui';
- const add=(parent,tag,text)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e};
- add(layer,'h2','付款成功');add(layer,'p',String(order.branch||'')+' · RM '+Number(order.orderTotal||0).toFixed(2));add(layer,'h3','服务评价');
- const rows=new Map();for(const line of (receipt.lines||[])){for(const id of (line.staffIds||line.staff_ids||[])){if(id!=null)rows.set(String(id),{id:String(id),name:line.staffNames?.[id]||String(id),rating:'none',note:''});}}
- const status=add(layer,'p','');status.setAttribute('role','status');
- if(!rows.size)status.textContent='付款回执未提供实际服务员工，不能自动评分。';
- for(const row of rows.values()){const card=add(layer,'section','');card.style.cssText='background:white;border-radius:14px;padding:14px;margin:10px 0';add(card,'strong',row.name);const select=add(card,'select','');select.style.cssText='display:block;width:100%;margin:12px 0;padding:10px';for(const [v,t] of [['none','无评论'],['compliment','好评'],['complaint','差评']]){const opt=add(select,'option',t);opt.value=v;}select.onchange=()=>row.rating=select.value;const note=add(card,'textarea','');note.placeholder='评价备注';note.style.width='100%';note.oninput=()=>row.note=note.value;}
- const save=add(layer,'button','确认完成');save.style.cssText='width:100%;padding:14px;border:0;border-radius:12px;background:#3977e9;color:white';save.onclick=async()=>{if([...rows.values()].every(x=>x.rating==='none')){layer.remove();return;}status.textContent='评分同步接口尚未连接，评价未保存。付款已经成功。';};
- const skip=add(layer,'button','全部无评论 / 返回');skip.style.cssText='width:100%;padding:12px;margin-top:8px';skip.onclick=()=>layer.remove();document.body.append(layer);
+ if(receipt?.status!=='paid'||receipt?.verified!==true||receipt?.issued!==true)return;
+ document.querySelector('.nd-paid-success')?.remove();
+ const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const amount=Number(order?.orderTotal||0).toLocaleString('en-MY',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const receiptKey=String(receipt.id||receipt.receipt_id||order.idempotencyKey||'');
+ const receiptNumber=String(receipt.receipt_number||receipt.number||receipt.id||'');
+ const staff=new Map();
+ for(const person of order.reviewStaff||[])if(person?.id!=null)staff.set(String(person.id),{id:String(person.id),name:String(person.name||person.id)});
+ for(const line of receipt.lines||[])for(const id of line.staffIds||line.staff_ids||[])if(id!=null&&!staff.has(String(id)))staff.set(String(id),{id:String(id),name:String(line.staffNames?.[id]||id)});
+ const categories={
+  compliment:[['good_technique','Good Technique / 手法很好'],['good_attitude','Good Attitude / 态度很好'],['good_service','Excellent Service / 服务很好'],['professional','Professional Service / 专业服务'],['punctual','On-Time Service / 准时服务'],['chinese_fluent','华语很好'],['malay_fluent','马来语很好'],['strong_pressure','大力'],['gentle_pressure','轻柔'],['good_skill','技术好'],['speaks_chinese','会华语'],['speaks_english','会英语'],['speaks_malay','会马来语'],['young','年轻']],
+  complaint:[['poor_technique','Poor Technique / 手法不好'],['short_time','Time Shortening / 服务时间不足'],['poor_attitude','Poor Attitude / 态度不好'],['heavy_pressure','Too Much Pressure / 力度太重'],['light_pressure','Insufficient Pressure / 力度太轻'],['communication','Poor Communication / 沟通不好'],['late_service','Late Service / 服务迟到'],['hygiene','Hygiene Issue / 卫生问题'],['unprofessional','Unprofessional Behaviour / 不专业行为']]
+ };
+ const layer=document.createElement('div');layer.className='nd-paid-success';
+ layer.innerHTML='<section class="nd-paid-success-sheet" role="dialog" aria-modal="true" aria-label="已成功付款"><header><button type="button" data-close aria-label="关闭">×</button><strong>付款完成</strong><div class="nd-paid-head-actions"><button type="button" data-print aria-label="打印收据" title="打印收据">⎙</button><button type="button" data-share aria-label="分享收据" title="分享收据">⇧</button></div></header><main><div class="nd-paid-success-mark">✓</div><h2>已成功付款</h2><p class="nd-paid-total">RM '+escape(amount)+'</p><small>'+escape(order.branch||'')+(receiptNumber?' · '+escape(receiptNumber):'')+'</small><div class="nd-paid-rating-heading">顾客对本次护理的评价</div><button type="button" class="nd-paid-review-launch" data-review-open aria-expanded="false">顾客评价　›</button><section class="nd-paid-rating-sheet" hidden></section><p role="status" class="nd-paid-status"></p></main><footer><button type="button" data-customer-review>顾客好评 <span>›</span></button><button type="button" data-done>完成</button></footer></section>';
+ const q=selector=>layer.querySelector(selector),status=q('.nd-paid-status');
+ let mode='compliment',saving=false;
+ const selectedStaff=new Set();
+ const close=()=>layer.remove();
+ const textReceipt=['付款收据',order.branch||'',receiptNumber&&'收据 '+receiptNumber,'已付款 RM '+amount,...(order.lines||[]).map(x=>String(x.name||'项目')+' × '+Number(x.quantity||1))].filter(Boolean).join('\n');
+ q('[data-close]').onclick=q('[data-done]').onclick=close;
+ q('[data-print]').onclick=()=>{const win=window.open('','_blank');if(!win){status.textContent='请允许浏览器打开打印窗口';return;}win.document.open();win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>付款收据</title><style>body{font:14px system-ui;padding:24px;color:#3e3a36}h2{font-size:20px}p{border-bottom:1px solid #ddd;padding:8px 0}</style></head><body><h2>付款收据</h2>'+textReceipt.split('\n').map(x=>'<p>'+escape(x)+'</p>').join('')+'</body></html>');win.document.close();win.focus();win.print();};
+ q('[data-share]').onclick=async()=>{try{if(navigator.share)await navigator.share({title:'付款收据',text:textReceipt});else if(navigator.clipboard){await navigator.clipboard.writeText(textReceipt);status.textContent='收据内容已复制，可以分享';}else status.textContent='此浏览器暂不支持分享';}catch(e){if(e.name!=='AbortError')status.textContent='分享失败，请重试';}};
+ q('[data-customer-review]').onclick=()=>{if(typeof window.ndOpenCustomerReview!=='function'){status.textContent='顾客好评入口暂不可用';return;}window.ndOpenCustomerReview();const overlay=document.querySelector('#ndProAppointmentSale .nd74-overlay');if(overlay)layer.append(overlay);else status.textContent='顾客好评页面未能打开';};
+ function paintFeedback(){
+  const wrap=q('.nd-paid-rating-sheet');if(wrap.hidden)return;
+  const people=[...staff.values()];
+  wrap.innerHTML='<strong>选择本次参与护理的技师</strong><div class="nd-paid-rating-actions"><button type="button" data-feedback="compliment" class="'+(mode==='compliment'?'on':'')+'">好评</button><button type="button" data-feedback="complaint" class="'+(mode==='complaint'?'on':'')+'">差评</button></div>'+(people.length?people.map(p=>'<fieldset data-staff="'+escape(p.id)+'"><button type="button" class="nd-paid-staff-pick" data-choose-staff="'+escape(p.id)+'" aria-pressed="false"><span class="nd-paid-staff-check">✓</span>'+escape(p.name)+'<span>›</span></button><div class="nd-paid-staff-detail" hidden><div class="nd-paid-chips">'+categories[mode].map(([code,label])=>'<label><input type="checkbox" value="'+code+'">'+escape(label)+'</label>').join('')+'</div><div class="nd-paid-add"><input type="text" maxlength="60" aria-label="新增评价标签" placeholder="输入其他评价，例如：耐心细心"><button type="button" data-add-custom>＋ 新添</button></div></div></fieldset>').join('')+'<button type="button" data-save-feedback>保存评价至 Records</button>':'<p>此笔付款没有可确认的服务技师，请先在收据中核对技师，暂不自动写入评分。</p>');
+  wrap.querySelectorAll('[data-feedback]').forEach(button=>button.onclick=()=>{if(mode===button.dataset.feedback)return;mode=button.dataset.feedback;selectedStaff.clear();status.textContent='';paintFeedback();});
+  wrap.querySelectorAll('[data-choose-staff]').forEach(button=>button.onclick=()=>{const id=button.dataset.chooseStaff,selected=!selectedStaff.has(id);if(selected)selectedStaff.add(id);else selectedStaff.delete(id);button.setAttribute('aria-pressed',String(selected));button.closest('fieldset').querySelector('.nd-paid-staff-detail').hidden=!selected;});
+  wrap.querySelectorAll('[data-add-custom]').forEach(button=>button.onclick=()=>{const fieldset=button.closest('fieldset'),input=fieldset.querySelector('.nd-paid-add input'),label=input.value.trim().replace(/\s+/g,' ');if(!label){status.textContent='请先输入新评价标签';input.focus();return;}if(label.length>60){status.textContent='评价标签不能超过60个字';return;}const code='custom:'+label,chips=fieldset.querySelector('.nd-paid-chips');if([...chips.querySelectorAll('input')].some(x=>x.value===code)){status.textContent='这个评价标签已经添加';return;}const item=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.value=code;check.checked=true;item.append(check,document.createTextNode(label));chips.append(item);input.value='';status.textContent='已新增「'+label+'」，保存评价时一并同步';});
+  const save=wrap.querySelector('[data-save-feedback]');if(save)save.onclick=saveFeedback;
+ }
+ q('[data-review-open]').onclick=()=>{const wrap=q('.nd-paid-rating-sheet');wrap.hidden=!wrap.hidden;q('[data-review-open]').setAttribute('aria-expanded',String(!wrap.hidden));if(!wrap.hidden){selectedStaff.clear();paintFeedback();}};
+ async function saveFeedback(){
+  if(saving)return;
+  const db=window.salaryDb;if(!db){status.textContent='Records 数据库尚未连接，不能保存评价';return;}
+  const fields=[...q('.nd-paid-rating-sheet').querySelectorAll('fieldset')],rows=fields.filter(f=>selectedStaff.has(f.dataset.staff)).map(f=>({id:f.dataset.staff,issues:[...f.querySelectorAll('input:checked')].map(x=>x.value)}));
+  if(!rows.length||rows.some(r=>!r.issues.length)){status.textContent='请选择参与护理的技师，并为每位已选技师至少勾选一项评价';return;}
+  if(rows.some(x=>!/^\d+$/.test(x.id))){status.textContent='技师编号无效，请核对员工资料';return;}
+  const key='nd-paid-feedback:'+receiptKey;
+  let completed=[];try{completed=JSON.parse(localStorage.getItem(key)||'[]');if(!Array.isArray(completed))completed=[];}catch(_){}
+  const pending=rows.filter(r=>!completed.includes(r.id+':'+mode));
+  if(!pending.length){status.textContent='本次评价已经记录，请勿重复提交';return;}
+  saving=true;const button=q('[data-save-feedback]');button.disabled=true;status.textContent='正在同步 Records…';
+  try{
+   const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+   for(const row of pending){const {error}=await db.from('nd_staff_performance').insert({branch:String(order.branch||''),staff_id:Number(row.id),feedback_date:date,feedback_type:mode,issue_codes:row.issues,customer_name:String(order.customerPhone||'').trim()||null});if(error)throw error;completed.push(row.id+':'+mode);try{localStorage.setItem(key,JSON.stringify(completed));}catch(_){}}
+   status.textContent='评价已同步到 Records，并参与技师评分';window.ndBetaAutoPrefs?.loadFeedback?.();button.disabled=true;button.textContent='已保存';
+  }catch(e){status.textContent='同步失败：'+String(e.message||e)+'。已付款不受影响，请检查 Records 后重试。';button.disabled=false;}finally{saving=false;}
+ }
+ document.body.append(layer);
 };
 </script>
+<style id="nd-paid-success-style">
+.nd-paid-success{position:fixed;inset:0;z-index:2147483646;background:#f5f3ef;color:#50483f;overflow-y:auto;font:13px system-ui,-apple-system,sans-serif}
+.nd-paid-success-sheet{width:min(100%,520px);min-height:100dvh;margin:auto;display:flex;flex-direction:column;background:#f5f3ef}
+.nd-paid-success header{display:grid;grid-template-columns:42px 1fr auto;align-items:center;padding:12px 16px;background:white;border-bottom:1px solid #e8e0d5}
+.nd-paid-success header>strong{text-align:center;font-size:15px}.nd-paid-head-actions{display:flex;gap:8px}
+.nd-paid-success button{font:600 13px system-ui;cursor:pointer}
+.nd-paid-success header button{width:34px;height:34px;background:white;border:1px solid #dfd4c7;border-radius:9px;color:#766653;font-size:20px}
+.nd-paid-success main{padding:20px 16px 8px;text-align:center;flex:1}
+.nd-paid-success-mark{display:grid;place-items:center;margin:12px auto;background:#e5eee7;color:#64856e;border-radius:50%;height:62px;width:62px;font-size:30px}
+.nd-paid-success h2{font-size:20px;margin:10px 0 6px}.nd-paid-total{font-size:23px;font-weight:700;color:#8e7956;margin:5px 0}.nd-paid-success main>small{color:#9b9084}
+.nd-paid-rating-heading{margin:28px 0 12px;text-align:left;font-weight:700}
+.nd-paid-review-launch{width:100%;height:48px;border:1px solid #b8a385;border-radius:12px;background:#eee5d8;color:#564635}
+.nd-paid-rating-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}.nd-paid-rating-actions button{height:48px;background:white;border:1px solid #d9cebf;border-radius:12px;color:#65594d}
+.nd-paid-rating-actions button.on{background:#ede4d7;border-color:#a9967b;color:#554635}
+.nd-paid-rating-sheet{text-align:left;background:#fff;border:1px solid #e9e0d5;border-radius:12px;margin-top:12px;padding:12px}
+.nd-paid-rating-sheet[hidden]{display:none}.nd-paid-rating-sheet fieldset{border:0;border-top:1px solid #eee4d9;margin:12px 0 0;padding:10px 0 0}.nd-paid-rating-sheet legend{font-weight:700}
+.nd-paid-staff-pick{display:flex;align-items:center;gap:10px;width:100%;padding:10px;background:#fff;border:1px solid #e3d9cc;border-radius:9px;color:#5e5145;text-align:left}.nd-paid-staff-pick>span:last-child{margin-left:auto}.nd-paid-staff-pick[aria-pressed="true"]{background:#ede5da;border-color:#a8957b}.nd-paid-staff-check{display:grid;place-items:center;width:21px;height:21px;border:1px solid #c3b7a7;border-radius:6px;color:transparent}.nd-paid-staff-pick[aria-pressed="true"] .nd-paid-staff-check{color:white;background:#806e57}
+.nd-paid-chips{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.nd-paid-chips[hidden]{display:none!important}.nd-paid-chips label{display:flex;align-items:center;gap:7px;font-size:11px;padding:9px 7px;border:1px solid #eee6db;border-radius:8px;overflow-wrap:anywhere}
+.nd-paid-staff-detail[hidden]{display:none!important}.nd-paid-add{display:flex;gap:7px;margin-top:10px}.nd-paid-add input{min-width:0;flex:1;border:1px solid #d8c8b5;border-radius:8px;padding:9px;color:#554838;background:#fff}.nd-paid-add button{border:1px solid #a9967b;background:#eee5d8;color:#594b39;border-radius:8px;padding:8px 10px;white-space:nowrap}
+.nd-paid-rating-sheet [data-save-feedback]{width:100%;height:42px;margin-top:14px;border:0;background:#695b4d;color:white;border-radius:9px}
+.nd-paid-status{min-height:18px;font-size:12px;color:#866744}.nd-paid-success footer{display:grid;gap:9px;padding:12px 16px calc(16px + env(safe-area-inset-bottom));background:#f5f3ef}
+.nd-paid-success footer button{height:45px;border-radius:10px;border:1px solid #d7c7b4;background:white;color:#645548}
+.nd-paid-success footer [data-customer-review]{display:flex;align-items:center;justify-content:space-between;padding:0 16px}.nd-paid-success footer [data-done]{background:#685a4d;color:white;border:0}
+</style>
 <style id="nd-beta-cash-expense-visible-fix">
 #ndProBetaPage .proref-calendar-top{flex-wrap:wrap!important;height:auto!important;min-height:48px!important;flex-basis:auto!important;gap:4px!important;overflow:visible!important}
 #ndProBetaPage .proref-calendar-top>.nd-beta-cash-expense-launch{display:inline-flex!important;align-items:center!important;justify-content:center!important;min-height:32px!important;padding:5px 7px!important;font-size:10px!important;white-space:nowrap!important;flex:0 0 auto!important}
@@ -52069,6 +52387,19 @@ html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-inl
 <style id="nd-care-account-v31">.nd-care-account{font-size:13px;padding:8px 10px;color:#333;background:#f3f3f5;border-radius:8px;margin-bottom:8px}.nd-care-account small{display:block;font-size:11px;color:#777;margin-top:3px}</style>
 
 <style id="nd-v33-pay-layout">html body #ndProAppointmentSale#ndProAppointmentSale .nd-payment-options.nd-v33-pay button{display:grid!important;grid-template-rows: minmax(26px,1fr) 18px!important;align-items:center!important;min-height:58px!important;gap:2px!important;background:#fff!important}html body #ndProAppointmentSale#ndProAppointmentSale .nd-payment-options.nd-v33-pay button.active{background:#e0ebff!important;color:#3478ef!important}html body #ndProAppointmentSale .nd-v33-pay b{font-size:13px;color:#3478ef;font-weight:500}</style>
+<style id="nd-payment-groups-v141">
+html body #ndProAppointmentSale .nd-sale-stage-payment :is([data-sale-print],[data-print],[aria-label*="打印"],[title*="打印"],[aria-label*="Print"],[title*="Print"]){display:none!important}
+html body #ndProAppointmentSale .nd-payment-screen{background:#f8f7f4!important;padding:12px 14px 28px!important}
+html body #ndProAppointmentSale .nd-pay-method-group{background:transparent!important;border:0!important;box-shadow:none!important;margin:14px 0 18px!important;padding:0!important}
+html body #ndProAppointmentSale .nd-pay-method-group h3{margin:0 0 9px!important;color:#655b50!important;font-size:14px!important;font-weight:750!important;letter-spacing:.02em!important;text-align:left!important}
+html body #ndProAppointmentSale .nd-payment-options.nd-pay-method-grid{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:9px!important;width:100%!important;overflow:visible!important}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-payment-options.nd-pay-method-grid button{display:flex!important;flex-direction:column!important;justify-content:center!important;align-items:center!important;text-align:center!important;min-width:0!important;width:100%!important;min-height:80px!important;padding:9px 5px!important;border-radius:14px!important;border:1px solid #dcd2c3!important;background:#fff!important;color:#5e5247!important;gap:7px!important;box-shadow:none!important;grid-template-rows:none!important}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-payment-options.nd-pay-method-grid button.active{background:#f0e8dc!important;border:2px solid #a88e6e!important;color:#594a3d!important}
+html body #ndProAppointmentSale .nd-pay-method-grid button span{font-size:13px!important;font-weight:730!important;line-height:1.25!important;white-space:normal!important;overflow-wrap:anywhere!important;text-align:center!important}
+html body #ndProAppointmentSale .nd-pay-method-grid button b{font-size:11px!important;font-weight:550!important;line-height:1.15!important;color:#9b886d!important;text-align:center!important}
+html body #ndProAppointmentSale .nd-payment-balance{margin:0 0 12px!important;border-radius:14px!important}
+@media(max-width:350px){html body #ndProAppointmentSale .nd-payment-options.nd-pay-method-grid{gap:6px!important}html body #ndProAppointmentSale .nd-pay-method-grid button span{font-size:12px!important}}
+</style>
 
 <style id="nd-booked-by-v36">.nd-booked-by,.proref-booking .nd-booked-by{display:block!important;width:100%;box-sizing:border-box;text-align:center!important;font-size:8px!important;font-weight:400!important;line-height:10px!important;color:inherit!important;text-transform:lowercase!important;letter-spacing:0!important;margin:2px 0 0!important;padding:0 2px!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;background:none!important;border:0!important}.proref-booking .nd-booked-by{flex-shrink:0}.nd-hold-card>.nd-booked-by{grid-column:1/-1;flex-basis:100%}</style>
 
@@ -53410,6 +53741,9 @@ html body .nd-booking-detail .nd-booking-detail-sheet>[data-detail-quick-actions
 html body .nd-booking-detail .nd-booking-detail-sheet :is([data-detail-actions],[data-detail-quick-actions]) .nd-menu-ic{display:inline-grid!important;place-items:center!important;width:20px!important;height:20px!important;flex:0 0 20px!important;margin:0!important;color:#816c52!important;font-size:15px!important}
 html body .nd-booking-detail .nd-booking-detail-sheet :is([data-detail-actions],[data-detail-quick-actions]) .nd-menu-ic svg{width:18px!important;height:18px!important}
 html body .nd-booking-detail .nd-booking-detail-sheet :is([data-detail-complete],[data-detail-noshow],[data-detail-cancel],[data-detail-copy],[data-detail-repeat]){display:none!important}
+/* V78: remove the four unwanted appointment quick actions and the now-empty shortcut trigger. */
+html body .nd-booking-detail .nd-booking-detail-sheet :is([data-detail-quick-delete],[data-detail-request-confirm],[data-detail-request-deposit],[data-detail-send-reminder]){display:none!important}
+html body .nd-booking-detail .nd-compact-detail-head>[data-detail-header-quick]{display:none!important}
 html body .nd-booking-detail .nd-booking-detail-sheet>[data-detail-quick-actions] [data-detail-quick-delete]{color:#a84b45!important}
 html body .nd-booking-detail .nd-booking-detail-sheet>[data-detail-quick-actions] [data-detail-quick-delete] .nd-menu-ic{color:#a84b45!important}
 html body .nd-booking-detail .nd-detail-card .nd-detail-line strong{letter-spacing:0!important}
@@ -53420,6 +53754,10 @@ html body .nd-booking-detail .nd-booking-detail-sheet>.nd-detail-bottom-bar.nd-d
 html body .nd-booking-detail .nd-booking-detail-sheet>.nd-detail-bottom-bar.nd-detail-footer-v77 button .nd-detail-svg{display:block!important;width:21px!important;height:21px!important;flex:0 0 21px!important}
 html body .nd-booking-detail .nd-booking-detail-sheet>.nd-detail-bottom-bar.nd-detail-footer-v77 button.nd-paid{color:#49806b!important}
 html body .nd-booking-detail .nd-booking-detail-sheet>.nd-detail-bottom-bar.nd-detail-footer-v77 button[hidden]{display:none!important}
+/* V79: two edge-aligned actions only; the middle no-show control is removed from the detail footer. */
+html body .nd-booking-detail .nd-booking-detail-sheet>.nd-detail-bottom-bar.nd-detail-footer-v77{display:flex!important;justify-content:space-between!important;align-items:center!important;padding:6px 5px max(7px,env(safe-area-inset-bottom))!important}
+html body .nd-booking-detail .nd-booking-detail-sheet>.nd-detail-bottom-bar.nd-detail-footer-v77 [data-detail-footer-noshow]{display:none!important}
+html body .nd-booking-detail .nd-booking-detail-sheet>.nd-detail-bottom-bar.nd-detail-footer-v77 :is([data-detail-footer-call],[data-detail-cart]){flex:0 0 80px!important;width:80px!important;max-width:80px!important}
 html body .nd-booking-detail .nd-booking-detail-sheet>[data-detail-quick-actions] :is([data-detail-copy],[data-detail-repeat]){display:flex!important}
 .nd-repeat-sheet:not([hidden]){display:grid;place-items:end center;position:fixed;inset:0;z-index:2147483500;font-family:inherit;color:#4d443a}
 .nd-repeat-sheet[hidden]{display:none!important}
@@ -54042,3 +54380,155 @@ html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"]
 @media(max-width:380px){html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] button.ndld-wallet{flex-basis:calc((100% - 14px)/3)!important;width:calc((100% - 14px)/3)!important;min-width:89px!important}html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-items .ndld-item{grid-template-columns:16px minmax(0,1fr) 80px!important}}
 </style>
 <script id="nd-order-detail-balanced-order-v135">(()=>{const apply=()=>{const s=document.getElementById('nd-order-detail-balanced-v135');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
+<style id="nd-sale-standalone-area-v136">
+/* Independent, compact three-column section for individual service items. */
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products.nd-service-three-col-grid>.nd-sale-standalone-region{
+ grid-column:1/-1!important;min-width:0!important;width:100%!important;margin:9px 0 0!important;
+ padding:12px 0 0!important;border:0!important;border-top:1px solid #dcd2c6!important;
+ border-radius:0!important;background:transparent!important;box-shadow:none!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-standalone-region>h4{
+ margin:0 0 10px!important;padding:0 2px!important;color:#66584b!important;font-size:13px!important;
+ font-weight:700!important;text-align:left!important;line-height:1.3!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-standalone-grid{
+ display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;
+ gap:8px!important;width:100%!important;min-width:0!important;align-items:stretch!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-standalone-grid>.nd-sale-single-card{
+ width:100%!important;min-width:0!important;height:auto!important;min-height:109px!important;
+ margin:0!important;padding:9px 5px!important;box-sizing:border-box!important;
+ display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;
+ gap:5px!important;text-align:center!important;border:1px solid #dfd5c8!important;
+ border-radius:12px!important;background:#fffdfa!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-standalone-grid>.nd-sale-single-card .nd-sale-product-info{
+ display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;
+ width:100%!important;min-width:0!important;gap:5px!important;text-align:center!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-standalone-grid .nd-single-name{
+ font-size:11px!important;line-height:1.35!important;font-weight:700!important;color:#51483e!important;
+ white-space:normal!important;overflow-wrap:anywhere!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-standalone-grid .nd-single-duration{
+ font-size:10px!important;line-height:1.2!important;color:#89745d!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-standalone-grid .nd-single-price{
+ font-size:11px!important;line-height:1.25!important;font-weight:700!important;color:#a18a65!important;
+}
+</style>
+<script id="nd-sale-standalone-area-order-v136">(()=>{const apply=()=>{const s=document.getElementById('nd-sale-standalone-area-v136');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
+<style id="nd-order-wallet-named-tiles-v137">
+/* Visible wallet names, matching circular marks, compact two-row grid. */
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances{
+ display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;
+ grid-template-rows:repeat(2,64px)!important;gap:7px!important;
+ padding:8px 0 0!important;margin:0!important;overflow:visible!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div){
+ position:relative!important;display:flex!important;flex-direction:column!important;
+ justify-content:center!important;align-items:flex-start!important;box-sizing:border-box!important;
+ width:100%!important;min-width:0!important;height:64px!important;min-height:64px!important;max-height:64px!important;
+ padding:6px 5px 6px 34px!important;margin:0!important;gap:3px!important;
+ border:1px solid #ded4c6!important;border-radius:11px!important;background:#f8f6f1!important;
+ text-align:left!important;box-shadow:none!important;color:#675a4c!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div)::before{
+ position:absolute!important;top:50%!important;left:5px!important;transform:translateY(-50%)!important;
+ display:grid!important;place-items:center!important;width:24px!important;height:24px!important;
+ min-width:24px!important;max-width:24px!important;min-height:24px!important;max-height:24px!important;
+ border:1px solid #cbbb9d!important;border-radius:50%!important;
+ background:#f0e9df!important;color:#806b50!important;font-size:13px!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div)>small{
+ position:static!important;display:block!important;visibility:visible!important;opacity:1!important;
+ width:100%!important;height:auto!important;clip:auto!important;clip-path:none!important;
+ overflow:visible!important;white-space:nowrap!important;line-height:1.1!important;
+ margin:0!important;color:#877765!important;font-size:10px!important;font-weight:600!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div)>b{
+ display:block!important;flex:none!important;width:100%!important;max-width:100%!important;
+ margin:0!important;overflow:visible!important;white-space:nowrap!important;
+ word-break:normal!important;overflow-wrap:normal!important;text-overflow:clip!important;
+ font-size:clamp(9px,2.65vw,12px)!important;line-height:1.2!important;
+ font-weight:750!important;letter-spacing:-.035em!important;text-align:left!important;
+ color:#846d4e!important;font-variant-numeric:tabular-nums!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-wallet-heading{
+ margin:8px 0 0!important;font-size:12px!important;line-height:1.2!important;
+ font-weight:700!important;color:#68584b!important;
+}
+@media(max-width:370px){html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div){padding-left:30px!important}html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div)::before{width:21px!important;height:21px!important;min-width:21px!important;min-height:21px!important;font-size:11px!important}}
+</style>
+<script id="nd-order-wallet-named-tiles-order-v137">(()=>{const apply=()=>{const s=document.getElementById('nd-order-wallet-named-tiles-v137');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply();const nameWallet=()=>{document.querySelectorAll('#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances').forEach(grid=>{if(grid.previousElementSibling?.classList.contains('nd-sale-wallet-heading'))return;const heading=document.createElement('div');heading.className='nd-sale-wallet-heading';heading.textContent='会员钱包';grid.before(heading)})};const observer=new MutationObserver(nameWallet);const start=()=>{const root=document.getElementById('ndProAppointmentSale');if(root){observer.observe(root,{childList:true,subtree:true});nameWallet()}};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start()})();</script>
+<style id="nd-order-wallet-no-circle-icons-v138">
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div)::before{
+ content:none!important;display:none!important;width:0!important;height:0!important;border:0!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div){
+ padding:7px 5px!important;align-items:center!important;justify-content:center!important;text-align:center!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div)>small,
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div)>b{
+ text-align:center!important;align-self:center!important;
+}
+</style>
+<script id="nd-order-wallet-no-circle-icons-order-v138">(()=>{const apply=()=>{const s=document.getElementById('nd-order-wallet-no-circle-icons-v138');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
+<style id="nd-order-detail-horizontal-breathing-v139">
+/* Checkout detail: separate text and prices from both rounded-card edges. */
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-ref-cart-card.nd-order-summary>.nd-order-line{
+ box-sizing:border-box!important;width:100%!important;padding:15px 17px!important;
+ margin:0 0 10px!important;border-radius:13px!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-ref-cart-card.nd-order-summary>.nd-order-line .nd-ref-cart-item{
+ box-sizing:border-box!important;width:100%!important;padding:0!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-ref-cart-card.nd-order-summary .nd-order-line-info{
+ box-sizing:border-box!important;grid-template-columns:minmax(0,1fr) minmax(75px,auto)!important;
+ column-gap:12px!important;min-width:0!important;width:100%!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-ref-cart-card.nd-order-summary .nd-cart-worker-row{
+ box-sizing:border-box!important;width:100%!important;margin-top:10px!important;
+ padding-top:10px!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-bottom{
+ box-sizing:border-box!important;padding-left:17px!important;padding-right:17px!important;
+}
+@media(max-width:370px){
+ html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-ref-cart-card.nd-order-summary>.nd-order-line{padding-left:13px!important;padding-right:13px!important}
+ html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-ref-cart-card.nd-order-summary .nd-order-line-info{column-gap:8px!important;grid-template-columns:minmax(0,1fr) minmax(68px,auto)!important}
+}
+</style>
+<script id="nd-order-detail-horizontal-breathing-order-v139">(()=>{const apply=()=>{const s=document.getElementById('nd-order-detail-horizontal-breathing-v139');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
+<style id="nd-order-detail-edge-and-alignment-v140">
+/* Checkout: a consistent gutter, with quantity and total aligned to the right. */
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-sale-cart-scroll{
+ box-sizing:border-box!important;padding-left:16px!important;padding-right:16px!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary>.nd-order-line{
+ padding:14px 16px!important;min-width:0!important;overflow:hidden!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-order-line-info{
+ display:grid!important;grid-template-columns:minmax(0,1fr) minmax(82px,max-content)!important;
+ grid-template-rows:auto auto!important;gap:5px 12px!important;align-items:start!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-order-line-info>span:first-child{
+ grid-column:1!important;grid-row:1 / span 2!important;min-width:0!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-order-line-info>b{
+ grid-column:2!important;grid-row:1!important;justify-self:end!important;margin:0!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-order-line-info>.nd-order-price-stack{
+ grid-column:2!important;grid-row:2!important;justify-self:end!important;max-width:100%!important;
+ text-align:right!important;white-space:normal!important;overflow-wrap:anywhere!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-cart-worker-row{
+ gap:8px!important;align-items:center!important;
+}
+@media(max-width:370px){
+ html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-sale-cart-scroll{padding-left:12px!important;padding-right:12px!important}
+ html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary>.nd-order-line{padding-left:13px!important;padding-right:13px!important}
+ html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-order-line-info{grid-template-columns:minmax(0,1fr) minmax(72px,max-content)!important;column-gap:8px!important}
+}
+</style>
+<script id="nd-order-detail-edge-and-alignment-order-v140">(()=>{const apply=()=>{const s=document.getElementById('nd-order-detail-edge-and-alignment-v140');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
