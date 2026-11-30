@@ -43335,9 +43335,8 @@ function renderHome(host){
   if(key==='announcements'){window.ndOpenBetaAnnouncements?.();return;}
   if(key==='customers'){window.ndOpenAppointmentMembers();return;}
   if(key==='report'){
-   // History opens the daily payment summary (the date / total collections screen).
-   // The separate Reports shortcut keeps its own analytics entry.
-   ndHistoryKind='cash';ndReportDate=todayMY();active='daily_report';render();return;
+   // The homepage History tile opens the transaction list, not Daily Settlement.
+   ndHistoryReturn='home';ndHistoryKind='cash';ndHistoryDate=todayMY();active='customer_history';render();return;
   }
   if(['announcements','help','sos','whatsapp','rental','marketing','attendance','marketing_tools','website_studio','ai_assessment'].includes(key)){
     alert('此功能暂未连接 Beta，请从主系统进入。');return;
@@ -43349,7 +43348,7 @@ let ndReportDate=todayMY();
 function ndShiftDate(d,n){const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);}
 function ndMoney(v){return 'RM '+Number(v||0).toFixed(2);}
 // Customer transaction history: read-only and sourced from the existing cloud tables.
-let ndHistoryDate=todayMY(),ndHistoryKind='cash';
+let ndHistoryDate=todayMY(),ndHistoryKind='cash',ndHistoryReturn='daily_report';
 const ndHistorySafe=v=>esc(v==null?'':String(v));
 function ndHistoryValue(row,keys,fallback='') {for(const k of keys){if(row&&row[k]!==undefined&&row[k]!==null&&row[k]!=='')return row[k]}return fallback;}
 function ndHistoryTimestamp(row){return ndHistoryValue(row,['paid_at','completed_at','created_at','transaction_at','occurred_at','updated_at']);}
@@ -43565,7 +43564,7 @@ function ndHistoryDetail(host,row,kind){
  (async()=>{try{const r=await db.from('nd_pro_beta_order_items').select('*').eq('order_id',id).limit(200);if(r.error)throw r.error;fillItems(r.data||[]);}catch(e){if(itemBox.isConnected)itemBox.textContent='项目资料读取失败：'+String(e.message||e);}})();
 }
 function renderCustomerHistory(host){const kinds=[['cash','总收款额'],['recharge','储值'],['debt','欠款']];const [yy,mm,dd]=ndHistoryDate.split('-');host.innerHTML=`<section class="nd-history-page nd-history-ref nd-history-list-reference"><header class="nd-history-head"><button type="button" id="ndHistBack" aria-label="返回">‹</button><div class="nd-history-heading"><strong>${ndHistoryKind==='cash'?'总收款额':ndHistoryKind==='recharge'?'储值':'欠款'}</strong><small id="ndHistMethodTitle"></small></div><div class="nd-history-date"><button type="button" id="ndHistPrev" aria-label="上一日">‹</button><label for="ndHistDate">${dd}/${mm}/${yy}</label><input type="date" id="ndHistDate" value="${ndHistoryDate}"><button type="button" id="ndHistNext" aria-label="下一日">›</button></div></header><nav class="nd-history-tabs">${kinds.map(([k,label])=>`<button type="button" data-history-kind="${k}" class="${k===ndHistoryKind?'on':''}">${label}</button>`).join('')}</nav><nav class="nd-history-methods" id="ndHistMethods" aria-label="付款方式筛选"></nav><div class="nd-history-summary" id="ndHistorySummary"></div><div class="nd-history-cards" id="ndHistoryRows">正在读取数据库…</div></section>`;
- host.querySelector('#ndHistBack').onclick=()=>{active='daily_report';ndReportDate=ndHistoryDate;render()};
+ host.querySelector('#ndHistBack').onclick=()=>{active=ndHistoryReturn==='home'?'home':'daily_report';ndReportDate=ndHistoryDate;render()};
  host.querySelector('#ndHistPrev').onclick=()=>{ndHistoryDate=ndShiftDate(ndHistoryDate,-1);renderCustomerHistory(host)};
  host.querySelector('#ndHistNext').onclick=()=>{ndHistoryDate=ndShiftDate(ndHistoryDate,1);renderCustomerHistory(host)};
  host.querySelector('#ndHistDate').onchange=e=>{if(e.target.value){ndHistoryDate=e.target.value;renderCustomerHistory(host)}};
@@ -43635,7 +43634,7 @@ function renderDailyReport(host){
  host.querySelector('#ndRptNext').onclick=()=>go(ndShiftDate(ndReportDate,1));
  host.querySelector('#ndRptDate').onchange=e=>{if(e.target.value)go(e.target.value)};
  host.querySelector('#ndRptPrint').onclick=()=>window.print();
- const openReceipts=(kind='cash')=>{ndHistoryDate=ndReportDate;ndHistoryKind=kind;active='customer_history';render()};
+ const openReceipts=(kind='cash')=>{ndHistoryReturn='daily_report';ndHistoryDate=ndReportDate;ndHistoryKind=kind;active='customer_history';render()};
  let dailyPaidRows=[];
  const totalButton=host.querySelector('.nd-ref-total');totalButton.hidden=true;
  totalButton.onclick=()=>ndDailyReportRecords('当天总收款 · 全部交易',dailyPaidRows);
@@ -43652,10 +43651,12 @@ function renderDailyReport(host){
    const query=await db.from('nd_pro_beta_orders').select('*').gte('created_at',ndReportDate+'T00:00:00+08:00').lt('created_at',ndShiftDate(ndReportDate,1)+'T00:00:00+08:00').limit(2000);
    if(query.error)throw query.error;
    const orders=(query.data||[]).filter(o=>branch==='all'||String(o.branch||o.outlet||'')===branch);
-   const settled=orders.filter(o=>['paid','completed'].includes(String(o.order_status||'').toLowerCase()));
+   // Historical/imported orders can use `status` rather than `order_status`.
+   // Count only verified settled orders, regardless of which supported field is present.
+   const settled=orders.filter(o=>['paid','completed'].includes(String(o.order_status||o.status||'').toLowerCase()));
    const legacy=await ndTunaiHistoricalFetch(ndReportDate);
    const knownReceipts=new Set(settled.map(o=>String(ndHistoryValue(o,['order_no','receipt_number','order_number'],'')).trim()).filter(Boolean));
-   const legacyRows=legacy.rows.filter(o=>!knownReceipts.has(String(o.order_no||'').trim()));
+   const legacyRows=legacy.rows.filter(o=>!knownReceipts.has(String(o.order_no||o.receipt_number||o.order_number||'').trim()));
    const amount=[...settled,...legacyRows].reduce((sum,o)=>sum+Number(o.total_amount||0),0);
    if(!host.querySelector('#ndRptState'))return;
    set('order_count',String(settled.length+legacyRows.length));
@@ -48896,7 +48897,10 @@ window.ndHoldReference=function(records,search='',editing=false){
  const day=d=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);
  const today=day(new Date()), yesterday=day(new Date(Date.now()-86400000));
  const groups=new Map([[today,[]]]); for(const o of records){if(!(String(o.name||'')+' '+String(o.phone||'')).toLowerCase().includes(search.trim().toLowerCase()))continue;const d=new Date(o.savedAt);const k=isNaN(d)?'历史':day(d);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(o);}
- return `<div class="nd-hold-search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg><input data-hold-search placeholder="通过会员姓名或电话号码搜索待处理订单" value="${esc(search)}"></div><div data-hold-results>${[...groups].map(([k,rows])=>`<div class="nd-hold-date">${k===today?'今天':k===yesterday?'昨天':esc(k)} (${rows.length})</div>${k===today?'<button type="button" class="nd-hold-new" data-hold-new><i>＋</i>新增订单</button>':''}${rows.map(o=>{const d=new Date(o.savedAt), time=isNaN(d)?String(o.timeLabel||''):new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',hour12:true}).format(d).replace('AM','上午').replace('PM','下午');const phone=String(o.phone||'').replace(/\d(?=\d{4})/g,'•');return `<div class="nd-hold-card"><button type="button" data-pending-id="${esc(o.id)}"><span class="nd-hold-person"><strong>${esc(o.name)}</strong><small>${esc(phone)}</small><small class="nd-hold-status">待结账</small></span><span class="nd-hold-total"><strong>RM ${Number(o.total||0).toFixed(2)}</strong><small>${(o.lines||[]).reduce((n,x)=>n+(Number(x.qty)||1),0)} 项目</small></span><span class="nd-hold-time">${esc(time)}${k===today?', 今天':k===yesterday?', 昨天':''}</span></button>${o.bookingEmployeeName?`<small class="nd-booked-by">by ${esc(String(o.bookingEmployeeName).toLowerCase())}</small>`:''}${editing?`<button type="button" class="nd-hold-delete" aria-label="删除挂单" data-hold-delete="${esc(o.id)}">−</button>`:''}</div>`}).join('')}`).join('')}</div>`;
+ const sortedGroups=[...groups].sort(([a],[b])=>a==='历史'?1:b==='历史'?-1:b.localeCompare(a));
+ for(const rows of groups.values())rows.sort((a,b)=>(Date.parse(b.savedAt)||0)-(Date.parse(a.savedAt)||0));
+ const matchCount=sortedGroups.reduce((n,[,rows])=>n+rows.length,0);
+ return `<div class="nd-hold-search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg><input data-hold-search aria-label="搜索挂单" placeholder="搜索会员姓名或电话号码" value="${esc(search)}"></div><div data-hold-results>${sortedGroups.map(([k,rows])=>`<div class="nd-hold-date">${k===today?'今天':k===yesterday?'昨天':esc(k)} (${rows.length})</div>${k===today?'<button type="button" class="nd-hold-new" data-hold-new><i>＋</i>新增订单</button>':''}${rows.map(o=>{const d=new Date(o.savedAt), time=isNaN(d)?String(o.timeLabel||''):new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',hour12:true}).format(d).replace('AM','上午').replace('PM','下午');const phone=String(o.phone||'').replace(/\d(?=\d{4})/g,'•');const count=(o.lines||[]).reduce((n,x)=>n+Math.max(0,Number(x.qty??1)||0),0);return `<div class="nd-hold-card"><button type="button" data-pending-id="${esc(o.id)}"><span class="nd-hold-person"><strong>${esc(o.name||'散客')}</strong><small>${esc(phone)}</small><small class="nd-hold-status">待结账</small></span><span class="nd-hold-total"><strong>RM ${Number(o.total||0).toFixed(2)}</strong><small>${count} 项目</small></span><span class="nd-hold-time">${esc(time)}${k===today?', 今天':k===yesterday?', 昨天':''}</span></button>${o.bookingEmployeeName?`<small class="nd-booked-by">by ${esc(String(o.bookingEmployeeName).toLowerCase())}</small>`:''}${editing?`<button type="button" class="nd-hold-delete" aria-label="删除挂单" data-hold-delete="${esc(o.id)}">−</button>`:''}</div>`}).join('')}`).join('')}${!matchCount?'<p class="nd-hold-empty">没有符合条件的挂单</p>':''}</div>`;
 };
 </script>
 <script id="nd-order-mobile-flow-behaviour-20261125">
@@ -53695,6 +53699,12 @@ html body #ndProBookingModal:not([hidden]){position:fixed!important;inset:0!impo
 html body #ndProBookingModal:not([hidden]) .pro-booking-panel{width:100vw!important;max-width:100vw!important;min-height:100dvh!important;height:100dvh!important;max-height:100dvh!important;margin:0!important;border:0!important;border-radius:0!important;background:#f4f4f6!important;background-image:none!important;box-shadow:none!important;box-sizing:border-box!important}
 html body .nd-service-picker:not([hidden]){position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:#f4f4f6!important;box-shadow:none!important;box-sizing:border-box!important}
 html body .nd-service-picker:not([hidden]) .nd-service-picker-sheet{width:100%!important;max-width:100%!important;height:100dvh!important;max-height:100dvh!important;margin:0!important;padding:0!important;border:0!important;border-radius:0!important;background:#f4f4f6!important;background-image:none!important;box-shadow:none!important;box-sizing:border-box!important}
+/* Service picker: one true viewport-height sheet, with its own scrolling list. */
+html body .nd-service-picker:not([hidden]){top:0!important;right:0!important;bottom:0!important;left:0!important;display:flex!important;align-items:stretch!important;justify-content:stretch!important;width:100%!important;height:100%!important;height:100dvh!important;min-height:0!important;max-height:none!important;overflow:hidden!important;overscroll-behavior:contain!important;z-index:2147483200!important}
+html body .nd-service-picker:not([hidden])>.nd-service-picker-sheet{flex:1 1 auto!important;display:flex!important;flex-direction:column!important;align-self:stretch!important;width:100%!important;height:100%!important;min-height:0!important;max-height:none!important;overflow:hidden!important;border-radius:0!important}
+html body .nd-service-picker .nd-service-picker-sheet>:is(.nd-service-picker-header,.nd-service-search,.nd-service-categories,.nd-service-subcategories,.nd-service-durations){flex-shrink:0!important}
+html body .nd-service-picker .nd-service-picker-sheet>.nd-service-results{flex:1 1 0%!important;min-height:0!important;max-height:none!important;overflow-x:hidden!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;overscroll-behavior:contain!important;padding-bottom:16px!important}
+html body .nd-service-picker .nd-service-picker-sheet>footer{flex:0 0 auto!important;position:relative!important;bottom:auto!important;width:100%!important;min-height:0!important;box-sizing:border-box!important;margin:0!important;padding:9px 12px calc(10px + env(safe-area-inset-bottom,0px))!important;border-radius:0!important}
 html body .nd-service-picker .nd-service-picker-header,html body .nd-service-picker .nd-service-categories,html body .nd-service-picker .nd-service-durations,html body .nd-service-picker .nd-service-results,html body .nd-service-picker .nd-service-picker-sheet>footer{box-shadow:none!important;background-image:none!important}
 html body #ndProBookingModal:not([hidden]) #proAppointmentForm .proref-actions:has(#proAppointmentSave){background:transparent!important;background-image:none!important;box-shadow:none!important}
 /* V76: booking detail matches champagne/mocha palette, compact aligned menu. */
@@ -54532,3 +54542,110 @@ html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-ord
 }
 </style>
 <script id="nd-order-detail-edge-and-alignment-order-v140">(()=>{const apply=()=>{const s=document.getElementById('nd-order-detail-edge-and-alignment-v140');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
+<style id="nd-new-booking-taupe-icon-balance-v141">
+/* New appointment only: warm neutrals, balanced icon boxes and unified text. */
+html body #ndProBookingModal:not([hidden]){--nd-book-ink:#594b40;--nd-book-accent:#806a51;--nd-book-line:#e5dbce;color:var(--nd-book-ink)!important}
+html body #ndProBookingModal:not([hidden]) :is(#proAppointmentHeading,.proref-booking-title,.nd-booking-notes-label){color:#433b34!important}
+html body #ndProBookingModal:not([hidden]) #proAppointmentForm :is(label,.nd-v34-therapist-label,.proref-datetime .nd-date-render,.proref-datetime .nd-time-render){color:#594b40!important}
+html body #ndProBookingModal:not([hidden]) #proAppointmentForm :is(.nd-service-launch-current,.nd-service-launch-arrow,.nd-staff-compact,.nd-appointment-staff-toggle,.nd-duration-current,.proref-phone-input,#proCustomerFind){color:#806a51!important}
+html body #ndProBookingModal:not([hidden]) #proAppointmentForm :is(.nd-service-launch,.nd-staff-compact,.nd-appointment-staff-toggle,.proref-phone-input,.nd-duration-current){border-color:#ded1be!important;background:#f3eee6!important}
+html body #ndProBookingModal:not([hidden]) #proAppointmentForm .nd-ref-tab-body .pro-field[data-ref-kind="employee"] .nd-staff-compact{color:#806a51!important;background:#f3eee6!important}
+html body #ndProBookingModal:not([hidden]) #proAppointmentForm :is(.proref-find,.nd-service-launch-arrow,.nd-appointment-staff-toggle:after){color:#806a51!important}
+html body #ndProBookingModal:not([hidden]) #proAppointmentForm :is(.proref-phone-row #proCustomerFind,.proref-phone-row #proCustomerFind::placeholder,.proref-phone-row .proref-find,.proref-datetime input,.proref-datetime select,.nd-ref-tab-body select,.nd-ref-tab-body button,.nd-ref-tab-body input){accent-color:#806a51!important;caret-color:#806a51!important}
+html body #ndProBookingModal:not([hidden]) #proAppointmentForm :is(.proref-phone-row #proCustomerFind::placeholder,.nd-ref-tab-body select,.nd-ref-tab-body button){color:#806a51!important}
+html body #ndProBookingModal:not([hidden]) #proAppointmentForm :is(.nd-v34-therapist-icon,.proref-phone-row>.proref-icon,.proref-datetime:before,.nd-ref-tab-body .pro-field[data-ref-kind="service"]:before,.nd-ref-tab-body .pro-field[data-ref-kind="duration"]:before,.nd-ref-tab-body .pro-field[data-ref-kind="room"]:before){border-color:#dfd3c1!important;background-color:#f1ece3!important;color:#806a51!important}
+html body #ndProBookingModal:not([hidden]) #proAppointmentForm .proref-phone-row>.proref-icon svg,html body #ndProBookingModal:not([hidden]) #proAppointmentForm .proref-phone-row #proRefSearch svg{stroke:#806a51!important}
+html body #ndProBookingModal:not([hidden]) .pro-booking-panel>.nd-ref-reminder:focus-visible{outline:2px solid #a48b6b!important;outline-offset:2px!important}
+html body #ndProBookingModal:not([hidden]) .pro-booking-panel>.nd-ref-reminder{
+ top:10px!important;right:12px!important;display:flex!important;align-items:center!important;justify-content:center!important;
+ box-sizing:border-box!important;width:38px!important;height:38px!important;min-width:38px!important;min-height:38px!important;max-width:38px!important;
+ padding:0!important;margin:0!important;border:1px solid #dfd4c5!important;border-radius:11px!important;background:#fffdfa!important;line-height:0!important;
+}
+html body #ndProBookingModal:not([hidden]) .pro-booking-panel>.nd-ref-reminder .nd-reminder-icon{
+ display:block!important;flex:none!important;width:20px!important;height:20px!important;min-width:20px!important;min-height:20px!important;
+ margin:0!important;padding:0!important;overflow:hidden!important;color:transparent!important;font-size:0!important;line-height:0!important;
+ background-position:center!important;background-repeat:no-repeat!important;background-size:20px 20px!important;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='%23806a51' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9'/%3E%3Cpath d='M10 21h4'/%3E%3C/svg%3E")!important;
+}
+html body #ndProBookingModal:not([hidden]) :is(.proref-close,.pro-booking-close){color:#806a51!important}
+html body #ndProBookingModal:not([hidden]) #proAppointmentForm #proAppointmentSave{background:#69584c!important;border-color:#69584c!important;color:#fff!important}
+</style>
+<script id="nd-new-booking-taupe-icon-order-v141">(()=>{const apply=()=>{const s=document.getElementById('nd-new-booking-taupe-icon-balance-v141');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
+<style id="nd-hold-premium-list-v142">
+/* Pending orders: a single quiet canvas, compact aligned rows and clear status. */
+html body #ndProBetaPage:has(.nd-hold-search),html body #ndProBetaPage:has(.nd-hold-search) #ndProContent,
+html body #ndProBetaPage .nd-order-flow:has(.nd-hold-search),html body #ndProAppointmentSale .nd-sale-stage-holds{background:#f7f5f1!important;background-image:none!important;box-shadow:none!important}
+html body #ndProBetaPage .nd-order-flow:has(.nd-hold-search){padding:10px 12px calc(92px + env(safe-area-inset-bottom,0px))!important;min-height:100dvh!important;box-sizing:border-box!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-search{height:42px!important;min-height:42px!important;margin:7px 0 14px!important;padding:0 12px!important;gap:9px!important;background:#fff!important;border:1px solid #e3dace!important;border-radius:11px!important;color:#8c7964!important;box-shadow:none!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-search svg{width:19px!important;height:19px!important;flex:none!important;stroke:#8b785f!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-search input{height:100%!important;background:transparent!important;border:0!important;outline:none!important;font-size:12px!important;line-height:1.4!important;color:#51463b!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-search input::placeholder{color:#998b7d!important;opacity:1!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-date{margin:16px 2px 8px!important;font-size:13px!important;line-height:19px!important;color:#6c5842!important;font-weight:750!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card{margin:0 0 9px!important;padding:0!important;border:1px solid #e3d9cb!important;border-radius:13px!important;background:#fff!important;box-shadow:0 2px 8px #55432a08!important;overflow:hidden!important;box-sizing:border-box!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card .nd-swipe-front{background:#fff!important;border-radius:13px!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card button[data-pending-id],
+html body #ndProBetaPage .nd-order-flow[data-order-stage="list"] .nd-hold-card button[data-pending-id]{display:grid!important;grid-template-columns:minmax(0,1fr) max-content!important;grid-template-rows:auto auto!important;gap:8px 12px!important;align-items:start!important;min-height:82px!important;width:100%!important;padding:12px!important;margin:0!important;background:#fff!important;border:0!important;border-radius:13px!important;box-sizing:border-box!important;text-align:left!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card .nd-hold-person{grid-column:1!important;grid-row:1!important;display:flex!important;flex-direction:column!important;align-items:flex-start!important;gap:3px!important;min-width:0!important;text-align:left!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card .nd-hold-person strong{font-size:13px!important;line-height:18px!important;font-weight:800!important;color:#443b33!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card .nd-hold-person small{font-size:11px!important;line-height:15px!important;font-weight:500!important;color:#90867b!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card .nd-hold-person .nd-hold-status{display:inline-flex!important;align-items:center!important;height:20px!important;padding:2px 7px!important;margin-top:2px!important;border:1px solid #e4d7c3!important;border-radius:999px!important;background:#f7f0e6!important;color:#846747!important;font-size:10px!important;line-height:14px!important;font-weight:700!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card .nd-hold-total{grid-column:2!important;grid-row:1!important;display:flex!important;flex-direction:column!important;align-items:flex-end!important;gap:4px!important;min-width:0!important;text-align:right!important;background:transparent!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card .nd-hold-total strong{font-size:14px!important;line-height:19px!important;font-weight:800!important;color:#6b543c!important;font-variant-numeric:tabular-nums!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card .nd-hold-total small{font-size:11px!important;line-height:15px!important;color:#928575!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card .nd-hold-time{grid-column:1/-1!important;grid-row:2!important;display:block!important;width:100%!important;margin:0!important;padding:7px 0 0!important;border-top:1px solid #eee9e2!important;color:#918477!important;font-size:11px!important;line-height:15px!important;font-weight:500!important;text-align:left!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card>.nd-booked-by{display:none!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-empty{padding:24px 14px!important;margin:12px 0!important;text-align:center!important;color:#8d8072!important;font-size:13px!important;line-height:1.5!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card .nd-hold-person strong{max-width:100%!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card .nd-hold-total strong{max-width:min(45vw,220px)!important;overflow-wrap:anywhere!important;white-space:normal!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-new{position:fixed!important;bottom:calc(12px + env(safe-area-inset-bottom,0px))!important;left:12px!important;right:12px!important;width:calc(100% - 24px)!important;max-width:480px!important;height:47px!important;min-height:47px!important;display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:center!important;gap:7px!important;border:0!important;border-radius:12px!important;background:#665347!important;color:#fff!important;font-size:13px!important;font-weight:750!important;box-shadow:0 5px 14px #5141321c!important;z-index:450!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-new i{display:inline!important;width:auto!important;height:auto!important;background:transparent!important;color:inherit!important;font-size:18px!important;line-height:1!important}
+@media(min-width:700px){html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-new{left:50%!important;right:auto!important;transform:translateX(-50%)!important}}
+</style>
+<script id="nd-hold-premium-list-order-v142">(()=>{const apply=()=>{const s=document.getElementById('nd-hold-premium-list-v142');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
+<style id="nd-beta-warm-taupe-design-system-v143">
+/* Beta-wide visual tokens: consistent warm taupe surfaces without touching transaction states. */
+html body{--nd-beta-canvas:#f7f5f1;--nd-beta-card:#fffdfa;--nd-beta-divider:#e7ded2}
+html body :is(#ndProBetaPage,#ndProAppointmentSale,#ndProBookingModal,#ndProMemberHome,#ndProProfileOverlay,#ndBookingMemberSheet,#ndStaffCalendarManager,.nd-history-overlay,.nd-service-picker,.nd-beta-finance-dialog,.nd-beta-expense-dialog){
+ --nd-warm-canvas:#f7f5f1;--nd-warm-card:#fffdfa;--nd-warm-ink:#473d35;--nd-warm-muted:#8d8071;--nd-warm-line:#e6dbcb;--nd-warm-soft:#f1ebe2;--nd-warm-accent:#705949;--nd-warm-accent-light:#e8d8bf;
+ --lux-bg:#f7f5f1!important;--lux-card:#fffdfa!important;--lux-line:#e6dbcb!important;accent-color:#80674e;color:#473d35;
+}
+html body :is(#ndProBetaPage#ndProBetaPage,#ndProAppointmentSale#ndProAppointmentSale,#ndProBookingModal#ndProBookingModal,#ndProMemberHome#ndProMemberHome,#ndProProfileOverlay#ndProProfileOverlay,.nd-history-overlay.nd-history-overlay,.nd-service-picker.nd-service-picker){background:#f7f5f1!important;background-image:none!important}
+html body #ndProBetaPage :is(#ndProContent,.nd-pro-content,.nd-ref-home,.nd-ref-report,.nd-order-flow,.nd-history-ref,.nd-management-home,.pro-settings-page,.nd-svc-page),
+html body #ndProAppointmentSale :is(.nd-sale-shell,.nd-sale-scroll,.nd-sale-stage-menu,.nd-sale-stage-cart,.nd-sale-stage-payment,.nd-sale-stage-holds),
+html body #ndProBookingModal :is(.pro-booking-panel,#proAppointmentForm,.proref-details),
+html body .nd-history-overlay :is(.nd-history-page,.nd-history-detail-scroll){background:#f7f5f1!important;background-image:none!important}
+/* Consistent readable card tones and fine borders; avoid turning active status badges into neutral states. */
+html body #ndProBetaPage :is(.pro-card,.nd-ref-lead,.nd-ref-report-group,.nd-history-card,.nd-order-product,.nd-order-line,.nd-svc-item,.nd-ref-report-row),
+html body #ndProAppointmentSale :is(.nd-sale-product,.nd-sale-cart-card,.nd-ref-cart-card,.nd-order-summary,.nd-sale-member),
+html body #ndProBookingModal :is(.proref-primary,.nd-ref-guests,.nd-ref-tabs-card,.nd-booking-team-panel),
+html body .nd-history-overlay :is(.nd-history-card,.nd-receipt-panel,.nd-receipt-service){border-color:#e6dbcb!important;box-shadow:none!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale,#ndProBookingModal,.nd-history-overlay) :is(h1,h2,h3,h4,.nd-order-head strong,.nd-history-heading strong,.nd-ref-report-head strong){color:#473d35}
+html body :is(#ndProBetaPage,#ndProAppointmentSale,#ndProBookingModal,.nd-history-overlay) :is(input,select,textarea){color:#4c4037;border-color:#ddd0c0;caret-color:#705949}
+html body :is(#ndProBetaPage,#ndProAppointmentSale,#ndProBookingModal,.nd-history-overlay) :is(input,select,textarea)::placeholder{color:#a19588;opacity:1}
+html body :is(#ndProBetaPage,#ndProAppointmentSale,#ndProBookingModal,.nd-history-overlay) :is(button,input,select,textarea):focus-visible{outline:2px solid #ae9570!important;outline-offset:2px!important}
+/* App navigation, category tabs, and filters use a single warm accent. */
+html body #ndProBetaPage :is(.nd-ref-report-head,.nd-history-head,.nd-order-head,.pro-head),
+html body #ndProAppointmentSale :is(.nd-sale-head,.nd-order-head){color:#57493d;border-color:#e7ded2!important}
+html body #ndProBetaPage :is(.nd-ref-report-head,.nd-history-head,.nd-order-head) button,
+html body #ndProAppointmentSale :is(.nd-sale-head,.nd-order-head) button{color:#80674e!important}
+html body #ndProBetaPage :is(.nd-ref-date,.nd-history-date,.nd-report-payment,.nd-ref-report-row),
+html body #ndProAppointmentSale :is(.nd-sale-tabs,.nd-sale-category-nav){border-color:#e6dbcb!important}
+html body #ndProBetaPage :is(.nd-history-tabs,.nd-history-methods,.nd-order-type-tabs,.nd-lux-primary,.nd-lux-secondary) button:not(.selected):not(.active),
+html body #ndProAppointmentSale :is(.nd-sale-tabs,.nd-sale-filters,.nd-sale-categories,.nd-payment-options) button:not(.active):not(.selected):not([aria-pressed="true"]){color:#645548;border-color:#e1d6c8!important}
+html body #ndProBetaPage :is(.nd-history-tabs,.nd-history-methods,.nd-order-type-tabs,.nd-lux-primary,.nd-lux-secondary) button:is(.selected,.active),
+html body #ndProAppointmentSale :is(.nd-sale-tabs,.nd-sale-filters,.nd-sale-categories) button:is(.selected,.active,[aria-pressed="true"]){background:#6b5647!important;border-color:#6b5647!important;color:#fffdfa!important}
+html body #ndProBetaPage :is(.nd-order-cartbar,.nd-order-confirm,.nd-ref-total),
+html body #ndProAppointmentSale :is(.nd-sale-checkout,.nd-sale-pay-confirm,.nd-sale-bottom-primary),
+html body #ndProBookingModal #proAppointmentSave{background:#6b5647!important;border-color:#6b5647!important;color:#fffdfa!important}
+html body #ndProBetaPage :is(.nd-ref-report,.nd-history-page) :is(.nd-ref-total,.nd-history-summary) strong{font-variant-numeric:tabular-nums}
+html body #ndProBetaPage .nd-history-page .nd-history-card .nd-history-right strong{color:#705949!important}
+html body #ndProBetaPage .nd-ref-report .nd-report-payment strong{color:#705949!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div){border-color:#e2d5c4!important;background:#fffdfa!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div)>b{color:#705949!important}
+/* Keep error, success, paid and unpaid status semantics; only restyle neutral icon treatments. */
+html body #ndProBetaPage :is(.nd-ref-svg,.nd-home-luxe-brand svg){stroke:currentColor}
+html body #ndProBetaPage .nd-ref-home .nd-ref-home-extras>.nd-ref-lead>.nd-ref-icon{background:#f0e8dd!important;color:#80674e!important}
+html body #ndProBetaPage .nd-home-luxe-brand>button{color:#80674e!important;border-color:#e3d6c6!important}
+@media(max-width:390px){html body #ndProBetaPage :is(.nd-history-page,.nd-ref-report,.nd-order-flow){min-width:0!important}html body #ndProBetaPage .nd-history-card .nd-history-main{min-width:0!important}}
+</style>
+<script id="nd-beta-warm-taupe-design-order-v143">(()=>{const apply=()=>{const s=document.getElementById('nd-beta-warm-taupe-design-system-v143');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
