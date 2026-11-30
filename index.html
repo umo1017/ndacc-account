@@ -45240,6 +45240,44 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
  ${group('cashier','CASHIER',strip('cashier')+(cash.map(id=>person('cashier',id,red?0:sum*.1/cash.length,red?0:10/cash.length)).join('')||''))}
  ${group('booking','BOOKING',person('booking',booking.ids?.[0]||'',0,0))}</main>`;
  };
+ // Sales-driven ordering uses settled order items only. The underlying catalog
+ // and the ascending duration/visit/bonus order inside a series remain intact.
+ let popularityPromise=null,popularityCounts=new Map(),popularityReady=false;
+ const popularityName=value=>String(value||'').toLowerCase().replace(/(?:30|45|60|75|90|120|150|180)\s*(?:min(?:ute)?s?|分钟|分鐘|分)/ig,' ').replace(/(?:1|1\.5|2|2\.5|3)\s*(?:h(?:ou)?rs?|小时|小時)/ig,' ').replace(/\s+/g,' ').trim();
+ const popularityScore=buttons=>buttons.reduce((n,button)=>{
+   const x=menu.find(row=>String(row.id)===String(button.dataset.saleAdd));
+   if(!x)return n;
+   const keys=[x.sku,x.name].filter(Boolean).map(popularityName);
+   return n+Math.max(0,...keys.map(k=>popularityCounts.get(k)||0));
+ },0);
+ const applyPopularityOrder=()=>{
+   if(!popularityReady||stage!=='menu'||modal.hidden)return;
+   const grid=modal.querySelector('.nd-sale-products');if(!grid)return;
+   const panels=[...grid.querySelectorAll(':scope > .nd-sale-time-series')];
+   const sorted=panels.map((panel,i)=>({panel,i,score:popularityScore([...panel.querySelectorAll('[data-sale-add]')])})).sort((x,y)=>y.score-x.score||x.i-y.i);
+   for(const {panel} of sorted)grid.append(panel);
+ };
+ const loadPopularity=()=>{
+   if(popularityPromise)return popularityPromise;
+   popularityPromise=(async()=>{
+     const client=window.salaryDb;if(!client)return;
+     const start=new Date(Date.now()-90*86400000).toISOString();
+     const result=await client.from('nd_pro_beta_orders').select('id,branch,order_status,created_at').gte('created_at',start).in('order_status',['paid','completed']).order('created_at',{ascending:false}).limit(2000);
+     if(result.error)throw result.error;
+     const branch=String(a.branch||'').trim().toLowerCase();
+     const ids=(result.data||[]).filter(o=>!branch||String(o.branch||'').trim().toLowerCase()===branch).map(o=>o.id).filter(Boolean);
+     const counts=new Map();
+     for(let i=0;i<ids.length;i+=100){
+       const r=await client.from('nd_pro_beta_order_items').select('*').in('order_id',ids.slice(i,i+100)).limit(1000);
+       if(r.error)throw r.error;
+       for(const item of r.data||[]){const qty=Math.max(0,Number(item.quantity)||1);const name=item.item_name||item.service_name||item.product_name||item.name;
+         for(const key of [name,item.sku,item.item_sku].filter(Boolean)){const normalized=popularityName(key);counts.set(normalized,(counts.get(normalized)||0)+qty);}
+       }
+     }
+     popularityCounts=counts;popularityReady=true;applyPopularityOrder();
+   })().catch(error=>{console.warn('Sales popularity unavailable; retaining catalog order:',error?.message||error);});
+   return popularityPromise;
+ };
  const orderKey=()=> 'nd.sale.item.order.v1:'+String(a.branch||'')+':'+cat;
  const readOrder=()=>{try{return JSON.parse(localStorage.getItem(orderKey())||'[]')}catch(_){return []}};
  const sortItems=rows=>{const ranks=new Map(readOrder().map((id,i)=>[id,i]));return rows.sort((x,y)=>{const rank=z=>z.type==='member_card'?(z.id==='nd:member-card:custom'?2:/^100\s*会员年卡/.test(z.name)?-1:0):0;return rank(x)-rank(y)||(ranks.get(x.id)??Infinity)-(ranks.get(y.id)??Infinity);});};
@@ -45387,6 +45425,8 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
        }other.forEach(button=>grid.append(button));}
      }
     }
+    applyPopularityOrder();
+    void loadPopularity();
     const tabs=modal.querySelector('.nd-sale-type-tabs');
     if(tabs){const old=tabs.querySelector('[data-sale-cat="recharge"]');const pkg=tabs.querySelector('[data-sale-cat="package"]');const custom=document.createElement('button');custom.type='button';custom.dataset.saleCat='custom';custom.className=cat==='custom'?'active':'';const qty=Array.from(selected.entries()).reduce((n,[id,q])=>n+(menu.find(x=>x.id===id)?.category==='custom'?q:0),0);custom.innerHTML='自定义'+(qty?` <span class="nd-sale-category-qty">${qty}</span>`:'');old?.before(custom);old?.remove();pkg?.remove();tabs.querySelector('[data-sale-cat="member_card"]')?.remove();tabs.querySelector('[data-sale-cat="giftcard"]')?.remove();tabs.querySelector('[data-sale-cat="deposit"]')?.remove();const couponTab=tabs.querySelector('[data-sale-cat="discount"]');if(couponTab)couponTab.textContent='折扣券';}
     if(cat==='discount'){const grid=modal.querySelector('.nd-sale-products');if(grid){grid.innerHTML=`<button type="button" class="nd-sale-product nd-sale-coupon-quick" data-set-discount-coupon><strong>选择折扣券金额</strong><small>${discountCouponAmount?'已设定 RM '+money(discountCouponAmount):'RM 5 / 10 / 20 / 30 / 50 / 100 / 自定义'}</small></button>`;}}
