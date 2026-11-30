@@ -43790,6 +43790,10 @@ function renderSyncCenter(host){
 
 function render(){
  const host=el('ndProContent');if(!host)return;
+ // Historical links from older Beta menus must resolve to the same live transaction screen.
+ if(['history','transaction_history','transactions','sales_history','customer_transactions'].includes(active)){
+  ndHistoryReturn='home';ndHistoryKind='cash';ndHistoryDate=todayMY();active='customer_history';
+ }
  ndStartCalendarTimers();
  try{
   ndProCartQuickAccess();
@@ -45838,6 +45842,15 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
    const keys=[x.sku,x.name].filter(Boolean).map(popularityName);
    return n+Math.max(0,...keys.map(k=>popularityCounts.get(k)||0));
  },0);
+ const menuDurationMinutes=x=>{
+   const stored=Number(x?.duration);
+   if(Number.isFinite(stored)&&stored>0)return stored;
+   const name=String(x?.name||'');
+   const minute=name.match(/(\d+(?:\.\d+)?)\s*(?:min(?:ute)?s?|分钟|分鐘|分)/i);
+   if(minute)return Number(minute[1]);
+   const hour=name.match(/(\d+(?:\.\d+)?)\s*(?:h(?:ou)?rs?|小时|小時)/i);
+   return hour?Math.round(Number(hour[1])*60):0;
+ };
  const applyPopularityOrder=()=>{
    if(!popularityReady||stage!=='menu'||modal.hidden)return;
    const grid=modal.querySelector('.nd-sale-products');if(!grid)return;
@@ -45845,7 +45858,8 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
    const sorted=panels.map((panel,i)=>({panel,i,score:popularityScore([...panel.querySelectorAll('[data-sale-add]')])})).sort((x,y)=>y.score-x.score||x.i-y.i);
    // Ranked treatment families and individual treatments are separate lists.
    const standaloneRegion=grid.querySelector(':scope > .nd-sale-standalone-region');
-   for(const {panel} of sorted)grid.insertBefore(panel,standaloneRegion||null);
+   const firstUnranked=[...grid.children].find(node=>!node.classList.contains('nd-sale-time-series')&&!node.classList.contains('nd-sale-standalone-region'));
+   for(const {panel} of sorted)grid.insertBefore(panel,standaloneRegion||firstUnranked||null);
    const individualGrid=standaloneRegion?.querySelector('.nd-sale-standalone-grid');
    if(individualGrid){
     [...individualGrid.querySelectorAll(':scope > [data-sale-add]')]
@@ -45911,7 +45925,7 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
    const creditItem=x=>x.type==='recharge'||x.id==='nd:credit:custom';
    const productParent=x=>cat==='credit'?nd76CreditCategory(x).section:cat==='custom'?(creditItem(x)?'CREDIT':x.type==='member_card'?'会员卡':x.id==='nd:product:custom'?'产品':'VOUCHER'):String(x.section||'').trim()||'其他';
    const productChild=x=>cat==='custom'&&creditItem(x)?nd76CreditCategory(x).section:cat==='credit'?nd76CreditCategory(x).folder:String(x.folder||'').trim()||'其他';
-   const productSections=cat==='custom'?['会员卡','VOUCHER','CREDIT','产品'].filter(k=>productRows.some(x=>productParent(x)===k)):orderedCategoryNames([...new Set(productRows.map(productParent))],'product-section',cat);
+   const productSections=cat==='custom'?['VOUCHER','CREDIT','会员卡','产品'].filter(k=>productRows.some(x=>productParent(x)===k)):orderedCategoryNames([...new Set(productRows.map(productParent))],'product-section',cat);
    if(!isHierarchy&&!productSections.includes(serviceSection)){serviceSection=productSections[0]||'';serviceFolder='all';}
    const scopedProducts=productRows.filter(x=>serviceSection==='all'||productParent(x)===serviceSection);
    const productFolders=orderedCategoryNames([...new Set(scopedProducts.map(productChild))],'product-folder',cat+':'+serviceSection);
@@ -45921,7 +45935,7 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
    const productFolderMatch=x=>true;
    const menuById=new Map(menu.map(item=>[String(item.id),item]));
    const selectedEntries=Array.from(selected.entries()).map(([id,qty])=>({id,qty,item:menuById.get(String(id))||menuById.get(String(id).split('@')[0])}));
-   const countForCategory=v=>selectedEntries.reduce((sum,{id,qty,item:x})=>{if(v==='service'&&!explicitMenuSelections.has(id))return sum;return sum+(x&&(v==='all'?x.type==='service':v==='service_all'?x.type==='service':(v==='credit'?x.type==='recharge':v==='custom'?x.category==='custom'&&x.type!=='recharge':x.category===v||x.type===v))?qty:0)},0);
+   const countForCategory=v=>selectedEntries.reduce((sum,{id,qty,item:x})=>{if(v==='service'&&!explicitMenuSelections.has(id))return sum;return sum+(x&&(v==='all'?x.type==='service':v==='service_all'?x.type==='service':(v==='credit'?x.type==='recharge':v==='custom'?(x.category==='custom'||['member_card','recharge','package'].includes(x.type))&&!['giftcard','discount'].includes(x.type):x.category===v||x.type===v))?qty:0)},0);
    const quantityText=count=>count?` <span class="nd-sale-category-qty" aria-label="已选 ${count} 项">${count}</span>`:'';
    const folders=orderedCategoryNames([...new Set(menu.filter(x=>!x.groupLine&&(cat==='custom'?x.category==='custom':x.type===cat)).map(x=>String(x.folder||x.section||'').trim()).filter(x=>x&&x!=='未分类'))],'subcat',cat);
    // Each menu type owns its own child-category quantities. A shared folder
@@ -45935,7 +45949,7 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
    const isMemberExclusiveService=x=>x.category==='member'||/会员卡专享|MEMBER\s*EXCLUSIVE/i.test(String(x.section||''));
    const promoScope=x=>memberWalletExclusiveMode||(cat==='all'?true:cat==='promotion'?isPromo(x):!isPromo(x));
    const serviceRows=menu.filter(x=>(!treatmentPick||!/^[0-9]+$/.test(String(x.name||'').trim())||Number(x.price)>0)&&!x.nd66Hidden&&!x.groupLine&&promoScope(x)&&(cat==='custom'?x.category==='custom':x.type==='service'&&(memberWalletExclusiveMode?(isMemberExclusiveService(x)):!isMemberExclusiveService(x))));
-   const serviceParent=x=>{if(cat==='promotion'&&!memberWalletExclusiveMode){const minutes=Number(x.duration)||Number(String(x.name||'').match(/(30|45|60|75|90|120|150|180)\s*(?:min|分钟|分鐘)/i)?.[1])||0;return minutes?minutes+' MIN':'其他';}if(memberWalletExclusiveMode&&x.nd66Parent)return x.nd66Parent;if(!memberWalletExclusiveMode)return String(x.section||'').trim()||'未分类';const n=String(x.name||'');const types=[[/皇家|royal/i,'皇家护理'],[/足疗|脚底|foot/i,'足疗'],[/中泰|thai/i,'中泰式按摩'],[/精油|aromatherapy/i,'精油按摩'],[/指压|acupressure/i,'经络指压'],[/头疗|head/i,'头疗'],[/肩颈/,'肩颈护理']];const hits=types.filter(([re])=>re.test(n));return hits.length===1?hits[0][1]:hits.length>1?'综合护理':String(x.folder||'').trim()||'其他护理';};
+   const serviceParent=x=>{if(cat==='promotion'&&!memberWalletExclusiveMode){const minutes=menuDurationMinutes(x);return minutes?minutes+' MIN':'其他';}if(memberWalletExclusiveMode&&x.nd66Parent)return x.nd66Parent;if(!memberWalletExclusiveMode)return String(x.section||'').trim()||'未分类';const n=String(x.name||'');const types=[[/皇家|royal/i,'皇家护理'],[/足疗|脚底|foot/i,'足疗'],[/中泰|thai/i,'中泰式按摩'],[/精油|aromatherapy/i,'精油按摩'],[/指压|acupressure/i,'经络指压'],[/头疗|head/i,'头疗'],[/肩颈/,'肩颈护理']];const hits=types.filter(([re])=>re.test(n));return hits.length===1?hits[0][1]:hits.length>1?'综合护理':String(x.folder||'').trim()||'其他护理';};
    const serviceSections=cat==='promotion'&&!memberWalletExclusiveMode?[...new Set(serviceRows.map(serviceParent))].sort((a,b)=>(parseInt(b)||0)-(parseInt(a)||0)):orderedCategoryNames([...new Set(serviceRows.map(serviceParent))],'section');
    if(isHierarchy&&!(memberWalletExclusiveMode&&serviceSection==='all')&&!serviceSections.includes(serviceSection)){serviceSection=serviceSections[0]||'';serviceFolder='all';}
    const sectionRows=serviceRows.filter(x=>serviceSection==='all'||serviceParent(x)===serviceSection);
@@ -45974,13 +45988,13 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
      const categoryMatches=!isHierarchy?(cat==='custom'?(x.category==='custom'||['member_card','recharge','package'].includes(x.type))&&!['giftcard','discount'].includes(x.type):cat==='credit'?x.type==='recharge':x.type===cat)&&(serviceSection==='all'||productParent(x)===serviceSection)&&productFolderMatch(x):isHierarchy?(cat==='custom'?x.category==='custom':x.type==='service')&&servicePart(x):(cat==='custom'?x.category==='custom':x.type===cat)&&(subcat==='all'||(x.folder||x.section||'未分类')===subcat);
      return categoryMatches;
    })).sort((a,b)=>(a.id==='nd:treatment:custom'?-1:b.id==='nd:treatment:custom'?1:0));
-   return `<div class="nd-sale-toolbar"><nav class="nd-sale-type-tabs" aria-label="订单项目类型">${[['promotion','优惠'],['member','会员专享'],['service','服务'],['member_card','会员卡'],['product','产品'],['custom','自定义']].filter(([v])=>treatmentPick?(cat==='product'?v==='product':['service','member'].includes(v)):v!=='member'&&!(activeCreditBatch&&v==='promotion')).map(([v,label])=>`<button type="button" data-sale-cat="${v}" class="${(cat===v||(v==='service'&&cat==='wellness'))?'active':''}">${label}${quantityText(v==='promotion'||v==='service'?Array.from(selected.entries()).reduce((n,[id,q])=>{const x=menu.find(m=>m.id===id);return n+(x?.type==='service'&&(v==='promotion'?isPromo(x):!isPromo(x))?q:0)},0):countForCategory(v))}</button>`).join('')}</nav><div class="nd-sale-tools" ${treatmentPick?'hidden':''}>${showSearch?`<input data-sale-search type="search" placeholder="搜索" value="${esc(query)}"><button data-sale-search-close aria-label="关闭搜索">×</button>`:`<button data-sale-search-open aria-label="搜索">⌕</button>`}</div></div><nav class="nd-sale-cat" aria-label="母类别">${buttons}</nav>${creditLeafNav}<main class="nd-sale-scroll"><div class="nd-sale-products">${matches.map(x=>`<button type="button" class="nd-sale-product" data-sale-add="${esc(x.id)}"><span class="nd-sale-product-info"><strong>${esc(x.name)}</strong><small>${x.id==="nd:treatment:custom"?"＋ 创建护理配套":x.customAnnualPrice?'点击填写年卡卖价 · 12个月':`RM ${money(x.price)}${x.type==="recharge"&&/分期/.test(x.section||'')?" · 分期":""}${x.type==="member_card"&&x.expiryMonths?" · "+x.expiryMonths+"月":""}`}</small></span><span class="nd-sale-drag-handle" aria-label="长按拖动调整项目顺序" title="长按拖动排序">⠿</span>${visibleSelectedQty(x)>0?`<em class="nd-sale-count" aria-label="已选 ${visibleSelectedQty(x)} 项">${visibleSelectedQty(x)}</em>`:''}</button>`).join('')||'<p class="nd-sale-empty">当前分类没有匹配项目，请切换分类。</p>'}</div></main><footer class="nd-sale-foot"><button data-sale-to-cart type="button" class="nd-sale-checkout">${treatmentPick?[...selected.values()].reduce((n,q)=>n+q,0):totalQty()} 项目 ｜ RM ${money(treatmentPick?[...selected].reduce((n,[id,q])=>n+(Number(menu.find(x=>String(x.id)===id)?.price)||0)*q,0):total())}</button></footer>`;
+   return `<div class="nd-sale-toolbar"><nav class="nd-sale-type-tabs" aria-label="订单项目类型">${[['promotion','优惠'],['custom','CREDIT / VOUCHER'],['service','服务'],['member','会员专享'],['member_card','会员卡'],['product','产品']].filter(([v])=>treatmentPick?(cat==='product'?v==='product':['service','member'].includes(v)):v!=='member'&&!(activeCreditBatch&&v==='promotion')).map(([v,label])=>`<button type="button" data-sale-cat="${v}" class="${(cat===v||(v==='service'&&cat==='wellness'))?'active':''}">${label}${quantityText(v==='promotion'||v==='service'?Array.from(selected.entries()).reduce((n,[id,q])=>{const x=menu.find(m=>m.id===id);return n+(x?.type==='service'&&(v==='promotion'?isPromo(x):!isPromo(x))?q:0)},0):countForCategory(v))}</button>`).join('')}</nav><div class="nd-sale-tools" ${treatmentPick?'hidden':''}>${showSearch?`<input data-sale-search type="search" placeholder="搜索" value="${esc(query)}"><button data-sale-search-close aria-label="关闭搜索">×</button>`:`<button data-sale-search-open aria-label="搜索">⌕</button>`}</div></div><nav class="nd-sale-cat" aria-label="母类别">${buttons}</nav>${creditLeafNav}<main class="nd-sale-scroll"><div class="nd-sale-products">${matches.map(x=>`<button type="button" class="nd-sale-product" data-sale-add="${esc(x.id)}"><span class="nd-sale-product-info"><strong>${esc(x.name)}</strong><small>${x.id==="nd:treatment:custom"?"＋ 创建护理配套":x.customAnnualPrice?'点击填写年卡卖价 · 12个月':`RM ${money(x.price)}${x.type==="recharge"&&/分期/.test(x.section||'')?" · 分期":""}${x.type==="member_card"&&x.expiryMonths?" · "+x.expiryMonths+"月":""}`}</small></span><span class="nd-sale-drag-handle" aria-label="长按拖动调整项目顺序" title="长按拖动排序">⠿</span>${visibleSelectedQty(x)>0?`<em class="nd-sale-count" aria-label="已选 ${visibleSelectedQty(x)} 项">${visibleSelectedQty(x)}</em>`:''}</button>`).join('')||'<p class="nd-sale-empty">当前分类没有匹配项目，请切换分类。</p>'}</div></main><footer class="nd-sale-foot"><button data-sale-to-cart type="button" class="nd-sale-checkout">${treatmentPick?[...selected.values()].reduce((n,q)=>n+q,0):totalQty()} 项目 ｜ RM ${money(treatmentPick?[...selected].reduce((n,[id,q])=>n+(Number(menu.find(x=>String(x.id)===id)?.price)||0)*q,0):total())}</button></footer>`;
  };
  let holdSearch='',holdEditing=false;
  const chooseDiscountAmount=()=>{
   const layer=document.createElement('div');layer.className='nd-benefit-editor-overlay';
   layer.innerHTML=`<section class="nd-benefit-editor" role="dialog" aria-modal="true" aria-label="选择折扣券金额"><header><button type="button" data-discount-close aria-label="返回">‹</button><strong>折扣券金额</strong><span></span></header><main><div class="nd-benefit-editor-section"><h3>选择本次抵扣金额</h3><div class="nd-discount-amount-options" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px">${[5,10,20,30,50,100].map(v=>`<button type="button" data-discount-amount="${v}" style="border:1px solid #dfe5ec;border-radius:12px;background:#fff;color:#29445e;padding:15px 4px;font-weight:800">RM ${v}</button>`).join('')}</div><label style="display:block;margin-top:16px">自定义金额 (RM)<input data-discount-custom type="number" min="0" max="9999999" step="0.01" value="${money(discountCouponAmount)}"></label><p style="color:#788498;font-size:12px">输入 0 可清除折扣。金额不得超过订单应付总额；正式优惠券使用需核实持有人与适用条件。</p></div></main><footer class="nd-benefit-save-footer"><button type="button" data-discount-apply>使用折扣券</button></footer></section>`;
-  const commit=value=>{if(!Number.isFinite(value)||value<0){alert('请输入有效的折扣金额');return;}discountCouponAmount=Math.min(Math.max(0,total()),value);layer.remove();holdOrder();render();};
+  const commit=value=>{if(!Number.isFinite(value)||value<0){alert('请输入有效的折扣金额');return;}const eligible=items().filter(x=>!isPromo(x)).reduce((sum,x)=>sum+lineTotal(x),0);discountCouponAmount=Math.min(Math.max(0,eligible),value);layer.remove();holdOrder();render();};
   layer.querySelector('[data-discount-close]').onclick=()=>layer.remove();
   layer.querySelectorAll('[data-discount-amount]').forEach(button=>button.onclick=()=>commit(Number(button.dataset.discountAmount)));
   layer.querySelector('[data-discount-apply]').onclick=()=>commit(Number(layer.querySelector('[data-discount-custom]').value));
@@ -46014,15 +46028,16 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
       grid.classList.toggle('nd-service-three-col-grid',cat==='service'||cat==='wellness'||cat==='promotion');
       const groups=new Map(),ungrouped=[];
       const titleOf=name=>String(name||'').replace(/(?:30|45|60|75|90|120|150|180)\s*(?:min(?:ute)?s?|分钟|分鐘|分)/ig,' ').replace(/(?:1|1\.5|2|2\.5|3)\s*(?:h(?:ou)?rs?|小时|小時)/ig,' ').replace(/\s+/g,' ').replace(/^[\s\-–()（）]+|[\s\-–()（）]+$/g,'').trim()||String(name||'');
+      const chineseFirst=name=>{const raw=titleOf(name).replace(/\(?PROMO(?:TION)?\)?/ig,'').replace(/^[\s|｜:：()（）\-–]+|[\s|｜:：()（）\-–]+$/g,'').trim();const zh=(raw.match(/[\u3400-\u9fff][\u3400-\u9fff\s+·（）()\-]*/g)||[]).join(' ').trim();return (zh||raw.split(/[|｜]/)[0].trim()||raw).replace(/\s+/g,' ').trim();};
       const compactOf=x=>{const values=[x.section,x.folder,x.name].map(v=>String(v||'').trim()),s=values.join(' ');if(/开业|開業|grand\s*opening|soft\s*opening/i.test(s))return '开业';const season=values.slice(0,2).find(v=>/圣诞|聖誕|christmas|新年|春节|春節|中秋|节日|節日|季节|季節|seasonal/i.test(v));if(season)return season;return /优惠|促销|promotion|promo|special\s*offer/i.test(s)?'优惠':/私人护理|private\s*(?:care|treatment)/i.test(s)?'私人护理':/美容|beauty|facial/i.test(s)?'美容':/添加|add\s*on|加购|加購/i.test(s)?'添加 ADD ON':/私人|private/i.test(s)?'私人项目':/泡澡|bath|jacuzzi/i.test(s)?'泡澡':/其他|other/i.test(s)?'其他':'';};
       for(const button of [...grid.querySelectorAll(':scope > .nd-sale-product[data-sale-add]')]){
-       const x=menu.find(row=>String(row.id)===button.dataset.saleAdd),duration=Number(x?.duration)||Number(String(x?.name||'').match(/(30|45|60|75|90|120|150|180)\s*(?:min|分钟|分鐘)/i)?.[1]||0);
+       const x=menu.find(row=>String(row.id)===button.dataset.saleAdd),duration=menuDurationMinutes(x);
        if(!x||x.type!=='service'){ungrouped.push(button);continue;}
        const reviewed=ndUnifiedMenuMatch(x),compact=reviewed?'':compactOf(x),title=reviewed?(reviewed.section==='添加 ADD ON'?'添加 ADD ON':reviewed.series):(compact||titleOf(x.name)),key=reviewed?reviewed.section+'|'+title.toLowerCase():compact?'activity|'+title.toLowerCase():String(x.section||'')+'|'+title.toLowerCase();
        if(!groups.has(key))groups.set(key,{title,variants:[],compact:!!compact});groups.get(key).variants.push({button,x,duration});
       }
       if(groups.size){grid.replaceChildren();const standaloneCards=[];for(const g of groups.values()){
-       if(g.variants.length===1){const {button,x,duration}=g.variants[0];const raw=String(x.name||'');const chinese=(raw.match(/[\u3400-\u9fff][\u3400-\u9fff\s+·（）()\-]*/g)||[]).join(' ').trim();const name=(chinese||g.title||raw).replace(/\(?PROMO(?:TION)?\)?/gi,'').replace(/\b(?:15|20|30|45|60|75|90|120|150|180)\s*MIN\b/gi,'').replace(/^[\s|｜()（）\-–]+|[\s|｜()（）\-–]+$/g,'').trim()||raw;button.classList.add('nd-sale-single-card');button.title=raw;button.setAttribute('aria-label',raw+' RM '+money(x.price));button.querySelector('.nd-sale-drag-handle')?.remove();const info=button.querySelector('.nd-sale-product-info');if(info)info.innerHTML='<strong class="nd-single-name">'+esc(name)+'</strong><span class="nd-single-duration">'+(duration>0?duration+' MIN':'')+'</span><small class="nd-single-price">RM '+money(x.price)+'</small>';standaloneCards.push(button);continue;}
+       if(g.variants.length===1){const {button,x,duration}=g.variants[0];const raw=String(x.name||'');const name=chineseFirst(raw)||g.title||raw;button.classList.add('nd-sale-single-card');button.title=raw;button.setAttribute('aria-label',raw+' RM '+money(x.price));button.querySelector('.nd-sale-drag-handle')?.remove();const info=button.querySelector('.nd-sale-product-info');if(info)info.innerHTML='<strong class="nd-single-name">'+esc(name)+'</strong>'+(duration>0?'<span class="nd-single-duration">'+duration+' MIN</span>':'')+'<small class="nd-single-price">RM '+money(x.price)+'</small>';standaloneCards.push(button);continue;}
        const panel=document.createElement('section');panel.className='nd-sale-time-series';const heading=document.createElement('h4');heading.textContent=g.title;panel.append(heading);
        const choices=document.createElement('div');choices.className='nd-sale-time-choices';
        g.variants.sort((a,b)=>b.duration-a.duration).forEach(({button,x,duration})=>{
@@ -46034,11 +46049,11 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
           const raw=String(x.name||''),chinese=raw.match(/[\u3400-\u9fff][\u3400-\u9fff\s·（）()\-]*/)?.[0]?.trim()||'';
           const english=raw.split(/[|｜/]/).map(s=>s.trim()).find(s=>/[A-Za-z]/.test(s))||raw;
           const shortName=(chinese||english).replace(/(?:30|45|60|75|90|120|150|180)\s*(?:MIN(?:UTE)?S?|分钟|分鐘)/ig,'').replace(/\s+/g,' ').trim()||raw;
-          const trimmed=shortName.length>18?shortName.slice(0,18)+'…':shortName;
+          const trimmed=chineseFirst(shortName)||shortName;
           button.classList.add('nd-add-on-compact-card');button.title=raw;
           button.setAttribute('aria-label',raw+'，RM '+money(x.price));
-          info.innerHTML='<strong>'+esc(trimmed)+'</strong>'+(duration?'<span class="nd-addon-duration">'+duration+' MIN</span>':'')+'<small>RM '+money(x.price)+'</small>';
-         }else info.innerHTML='<strong>'+(extra?esc(extra)+' · ':'')+(g.compact?esc(x.name):(duration?duration+'<span> MIN</span>':esc(x.name)))+'</strong><small>RM '+money(x.price)+'</small>';
+          info.innerHTML='<strong class="nd-choice-name">'+esc(trimmed)+'</strong>'+(duration?'<span class="nd-addon-duration">'+duration+' MIN</span>':'')+'<small>RM '+money(x.price)+'</small>';
+         }else info.innerHTML='<span class="nd-choice-name" title="'+esc(x.name)+'">'+esc(chineseFirst(x.name)||g.title)+'</span>'+(duration?'<strong class="nd-choice-duration">'+duration+' MIN</strong>':'')+'<small>RM '+money(x.price)+'</small>';
         }
         button.querySelector('.nd-sale-drag-handle')?.remove();choices.append(button);
        });panel.append(choices);grid.append(panel);
@@ -54542,6 +54557,50 @@ html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-ord
 }
 </style>
 <script id="nd-order-detail-edge-and-alignment-order-v140">(()=>{const apply=()=>{const s=document.getElementById('nd-order-detail-edge-and-alignment-v140');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
+<style id="nd-order-detail-compact-v61">
+/* Final checkout detail layout: stable title/amount columns, compact but touch-friendly. */
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-ref-cart-card.nd-order-summary{
+ width:100%!important;max-width:100%!important;box-sizing:border-box!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary>.nd-order-line{
+ padding:11px 13px!important;margin-bottom:8px!important;gap:7px!important;
+ border-radius:12px!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-ref-cart-item{
+ width:100%!important;min-width:0!important;padding:0!important;text-align:left!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-order-line-info{
+ display:grid!important;grid-template-columns:minmax(0,1fr) 94px!important;
+ grid-template-rows:auto auto!important;column-gap:10px!important;row-gap:3px!important;
+ align-items:start!important;width:100%!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-order-line-info>span:first-child{
+ grid-column:1!important;grid-row:1 / span 2!important;min-width:0!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-order-line-info strong{
+ font-size:13px!important;line-height:1.35!important;color:#51453b!important;font-weight:700!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-order-line-info small{
+ font-size:11px!important;line-height:1.35!important;color:#8a7d70!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-order-line-info>b{
+ grid-column:2!important;grid-row:1!important;justify-self:end!important;font-size:12px!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-order-price-stack{
+ grid-column:2!important;grid-row:2!important;text-align:right!important;justify-self:end!important;
+ font-size:12px!important;white-space:normal!important;color:#8f7756!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-cart-worker-row{
+ min-height:0!important;margin:0!important;gap:8px!important;align-items:center!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-order-qty{
+ margin:0!important;min-height:0!important;align-self:flex-end!important;
+}
+@media(max-width:380px){
+ html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary .nd-order-line-info{grid-template-columns:minmax(0,1fr) 82px!important;column-gap:7px!important}
+}
+</style>
+<script id="nd-order-detail-compact-order-v61">(()=>{const apply=()=>{const s=document.getElementById('nd-order-detail-compact-v61');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
 <style id="nd-new-booking-taupe-icon-balance-v141">
 /* New appointment only: warm neutrals, balanced icon boxes and unified text. */
 html body #ndProBookingModal:not([hidden]){--nd-book-ink:#594b40;--nd-book-accent:#806a51;--nd-book-line:#e5dbce;color:var(--nd-book-ink)!important}
@@ -54818,3 +54877,91 @@ html body #ndProBookingModal:not([hidden]) .pro-booking-panel{box-sizing:border-
 html body #ndProBookingModal:not([hidden]) #proAppointmentForm .proref-actions:has(#proAppointmentSave){box-sizing:border-box!important;max-width:calc(100vw - 24px)!important}
 </style>
 <script id="nd-beta-window-header-fix-order-v148">(()=>{const apply=()=>{const s=document.getElementById('nd-beta-window-header-fix-v148');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
+<style id="nd-service-card-three-lines-v63">
+/* Uniform centered service cards: Chinese name, duration, and price. */
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu :is(.nd-sale-time-choice,.nd-sale-single-card) .nd-sale-product-info{
+ display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;
+ min-width:0!important;width:100%!important;gap:3px!important;text-align:center!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu :is(.nd-sale-time-choice,.nd-sale-single-card) :is(.nd-choice-name,.nd-single-name){
+ display:block!important;box-sizing:border-box!important;width:100%!important;max-width:100%!important;min-width:0!important;
+ overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important;overflow-wrap:normal!important;
+ font-size:12px!important;line-height:16px!important;text-align:center!important;margin:0!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu :is(.nd-sale-time-choice,.nd-sale-single-card) :is(.nd-choice-duration,.nd-single-duration,.nd-addon-duration,.nd-single-price,small){
+ display:block!important;max-width:100%!important;font-size:12px!important;line-height:16px!important;text-align:center!important;margin:0!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-time-choices>.nd-sale-time-choice{
+ min-height:77px!important;height:77px!important;max-height:77px!important;padding:5px!important;gap:2px!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-standalone-grid>.nd-sale-single-card{
+ min-height:77px!important;height:77px!important;max-height:77px!important;padding:5px!important;
+}
+</style>
+<script id="nd-service-card-three-lines-order-v63">(()=>{const apply=()=>{const s=document.getElementById('nd-service-card-three-lines-v63');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
+<style id="nd-beta-history-holds-theme-repair-v65">
+/* Final Beta visual layer: one warm-taupe palette across history, holds, receipts and dialogs. */
+html body :is(#ndProBetaPage,#ndProAppointmentSale,#ndProBookingModal,#ndProRestModal,#ndProMemberHome,#ndProProfileOverlay,#ndBookingMemberSheet,#ndBetaAnnouncements,.nd-history-overlay,.nd-service-picker,.nd54-picker,.nd-beta-finance-dialog,.nd-beta-expense-dialog,.nd-pos-detail-backdrop,.nd-benefit-editor-overlay){
+ --nd-theme-bg:#f7f5f1;--nd-theme-paper:#fffdfb;--nd-theme-soft:#f1ebe3;--nd-theme-line:#e3d8ca;--nd-theme-ink:#4e4136;--nd-theme-muted:#867868;--nd-theme-primary:#6b5748;--nd-theme-gold:#a68b64;
+ --lux-bg:#f7f5f1;--lux-card:#fffdfb;--lux-ink:#4e4136;--lux-accent:#6b5748;--lux-soft:#f1ebe3;--lux-line:#e3d8ca;
+ color:var(--nd-theme-ink);
+}
+html body #ndProBetaPage .nd-history-list-reference{
+ background:#f7f5f1!important;color:#4e4136!important;padding:14px clamp(12px,4vw,24px) 38px!important;min-height:calc(100dvh - 100px)!important;
+}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-head{
+ display:grid!important;grid-template-columns:34px minmax(0,1fr) auto!important;gap:8px!important;min-height:54px!important;margin-bottom:10px!important;
+}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-heading{min-width:0!important;text-align:center!important}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-heading strong{color:#4e4136!important;font-size:17px!important}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-head button{color:#78614e!important}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-date{background:#efe8de!important;border:1px solid #e3d8ca!important;border-radius:12px!important;height:42px!important;padding:3px 5px!important}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-date label{color:#6b5748!important;font-size:13px!important;white-space:nowrap!important}
+/* Older screenshot styles hid the history/payment filters entirely; restore both. */
+html body #ndProBetaPage .nd-history-list-reference .nd-history-tabs,
+html body #ndProBetaPage .nd-history-list-reference .nd-history-methods{
+ display:flex!important;align-items:center!important;gap:7px!important;overflow-x:auto!important;scrollbar-width:none!important;padding:6px 0!important;margin:0 0 5px!important;
+}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-tabs:empty,
+html body #ndProBetaPage .nd-history-list-reference .nd-history-methods:empty{display:none!important}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-tabs button,
+html body #ndProBetaPage .nd-history-list-reference .nd-history-methods button{
+ flex:0 0 auto!important;min-height:36px!important;padding:7px 12px!important;border:1px solid #e3d8ca!important;border-radius:11px!important;background:#fffdfb!important;color:#69594b!important;font-size:12px!important;font-weight:700!important;
+}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-tabs button.on,
+html body #ndProBetaPage .nd-history-list-reference .nd-history-methods button.selected{
+ background:#6b5748!important;border-color:#6b5748!important;color:#fffdfb!important;
+}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-summary{font-size:15px!important;color:#725f4e!important;margin:10px 1px!important}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-cards{gap:10px!important}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-card{
+ min-height:0!important;padding:13px 14px!important;background:#fffdfb!important;color:#4e4136!important;border:1px solid #e3d8ca!important;border-radius:14px!important;box-shadow:0 2px 8px #4c38240b!important;
+}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-main{border-color:#eee6dc!important;padding-bottom:9px!important}
+html body #ndProBetaPage .nd-history-list-reference :is(.nd-history-card-top,.nd-history-card-mid,.nd-history-customer){color:#4e4136!important;font-size:13px!important;line-height:1.4!important}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-card-top b{font-size:14px!important}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-doc-icon{color:#94795a!important}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-right{gap:3px!important;font-size:12px!important;color:#867868!important}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-right strong{color:#745b43!important;font-size:16px!important}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-payments{padding-top:8px!important}
+html body #ndProBetaPage .nd-history-list-reference .nd-history-pill{padding:4px 9px!important;border-radius:7px!important;font-size:11px!important;background:#f1ebe3!important;color:#78614e!important}
+/* Hold cards use the same paper and ink instead of legacy bright blue and two-layer white. */
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card{background:#fffdfb!important;border-color:#e3d8ca!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card :is(.nd-swipe-front,button[data-pending-id]){background:#fffdfb!important;color:#4e4136!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card .nd-hold-person strong{color:#4e4136!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card .nd-hold-total strong{color:#745b43!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-card .nd-hold-time{border-color:#eee6dc!important;color:#867868!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-search{background:#fffdfb!important;border-color:#e3d8ca!important;color:#806e5d!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale) .nd-hold-date{color:#806e5d!important}
+/* Detail receipts and secondary overlays inherit the same surface treatment. */
+html body .nd-history-overlay{background:#2f271f75!important}
+html body .nd-history-overlay :is(.nd-history-detail,.nd-daily-records-dialog),
+html body :is(.nd-beta-finance-dialog,.nd-beta-expense-dialog,.nd-pos-detail-backdrop,.nd-benefit-editor-overlay) :is(section,article,.nd-pos-detail-sheet){background-color:#f7f5f1;color:#4e4136}
+html body .nd-history-overlay :is(.nd-history-detail header,.nd-history-detail-panel,.nd-daily-records-dialog header,.nd-history-card),
+html body .nd-pos-detail-backdrop .nd-pos-detail-sheet :is(header,footer){background:#fffdfb!important;border-color:#e3d8ca!important;color:#4e4136!important}
+html body .nd-history-overlay :is(.nd-history-detail header button,.nd-daily-records-dialog header button){color:#6b5748!important}
+html body .nd-history-overlay :is(.nd-history-detail-panel,.nd-history-card){border:1px solid #e3d8ca!important;box-shadow:none!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale,#ndProBookingModal,#ndProMemberHome,#ndProProfileOverlay,.nd-history-overlay,.nd-beta-finance-dialog,.nd-beta-expense-dialog) :is(input,textarea,select){caret-color:#6b5748}
+html body :is(#ndProBetaPage,#ndProAppointmentSale,#ndProBookingModal,#ndProMemberHome,#ndProProfileOverlay,.nd-history-overlay,.nd-beta-finance-dialog,.nd-beta-expense-dialog) :is(input,textarea,select):focus-visible{outline:2px solid #a68b64!important;outline-offset:1px!important}
+</style>
+<script id="nd-beta-history-holds-theme-order-v65">(()=>{const apply=()=>{const s=document.getElementById('nd-beta-history-holds-theme-repair-v65');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
