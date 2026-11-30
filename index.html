@@ -42631,9 +42631,14 @@ async function ndFetchBookingExtras(){
   if(!b.error)for(const x of b.data||[])ndBookerIdsByAppointment.set(String(x.appointment_id),Array.isArray(x.booking_employee_ids)?x.booking_employee_ids.map(String):[]);
   try{
     const auth=await db.auth.getUser();const email=String(auth.data?.user?.email||'').trim().toLowerCase();
-    const rows=await db.from('employees').select('id,email').in('id',staff.map(x=>x.id));
-    ndLoginEmployeeId=rows.error?null:(rows.data||[]).find(x=>String(x.email||'').trim().toLowerCase()===email)?.id||null;
+    const direct=staff.find(x=>String(x.email||'').trim().toLowerCase()===email);
+    if(direct)ndLoginEmployeeId=direct.id;
+    else {
+      const rows=await db.from('employees').select('id,email').limit(5000);
+      ndLoginEmployeeId=rows.error?null:(rows.data||[]).find(x=>String(x.email||'').trim().toLowerCase()===email)?.id||null;
+    }
   }catch(_){ndLoginEmployeeId=null;}
+  window.ndRefreshNewBookingOwner?.();
 }
 
 const todayMY=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kuala_Lumpur'});
@@ -44042,6 +44047,7 @@ let ndOpenGuestServicePicker=null;
   const searchInput=searchWrap.querySelector('input');
   const escPicker=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const categoryOf=item=>String(item.section_name||item.section||'').trim();
+  const serviceSeriesTitle=name=>String(name||'').replace(/(?:30|45|60|75|90|120|150|180)\s*(?:min(?:ute)?s?|分钟|分鐘|分)/ig,' ').replace(/(?:1|1\.5|2|2\.5|3)\s*(?:h(?:ou)?rs?|小时|小時)/ig,' ').replace(/\s+/g,' ').replace(/^[\s\-–()（）|｜]+|[\s\-–()（）|｜]+$/g,'').trim()||String(name||'');
   const entries=()=>{
    const b=pickerContext?.branch||form.elements.branch?.value||branch;
    const seen=new Set();
@@ -44050,7 +44056,7 @@ let ndOpenGuestServicePicker=null;
     if(!key||seen.has(key))return null;seen.add(key);
     const matched=ndBookingPrice(item,b);
     const raw=matched?.price??(item.source==='csv'?item.catalog_price:null);
-    const duration=Number(item.duration_minutes||0);
+    const duration=Number(item.duration_minutes||0)||Number(name.match(/(30|45|60|75|90|120|150|180)\s*(?:min|分钟|分鐘)/i)?.[1]||0);
     return {name,duration,price:raw==null||raw===''?null:Number(raw),category:categoryOf(item),folder:String(item.folder_name||item.folder||'').trim(),image:item.image_url||item.image||item.photo_url||null};
    }).filter(Boolean);
   };
@@ -44061,22 +44067,28 @@ let ndOpenGuestServicePicker=null;
    if(!unique.includes(category)){category=unique[0]||'';minutes='全部';}
    catHost.replaceChildren();unique.forEach(c=>{const b=document.createElement('button');b.type='button';b.textContent=c+(all.some(x=>x.name===chosen&&(c==='全部'||x.category===c))?' · '+quantity:'');b.className=c===category?'active':'';b.onclick=()=>{category=c;minutes='全部';draw()};catHost.append(b)});
    const group=all.filter(x=>category==='全部'||x.category===category);
-   const timeChoices=['全部',...new Set(group.map(x=>x.folder).filter(Boolean))];
-   if(!timeChoices.includes(minutes))minutes='全部';
-   durationHost.replaceChildren();timeChoices.forEach(t=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.className=t===minutes?'active':'';b.onclick=()=>{minutes=t;draw()};durationHost.append(b)});
-   const shown=group.filter(x=>(minutes==='全部'||x.folder===minutes)&&(!search||x.name.toLowerCase().includes(search.toLowerCase())));
+   // Time choices live inside each treatment series, never in a duplicate
+   // second-level duration navigation row.
+   durationHost.replaceChildren();durationHost.hidden=true;
+   const shown=group.filter(x=>!search||[x.name,x.folder,serviceSeriesTitle(x.name)].join(' ').toLowerCase().includes(search.toLowerCase()));
    resultHost.replaceChildren();
    if(!shown.length){const empty=document.createElement('p');empty.className='nd-service-empty';empty.textContent='此分类暂时没有护理项目';resultHost.append(empty);}
-   shown.forEach(item=>{
-    const b=document.createElement('button');b.type='button';b.className='nd-service-item'+(chosen===item.name?' selected':'');
-    const copy=document.createElement('span');copy.className='nd-service-item-copy';
-    const title=document.createElement('strong');title.textContent=item.name;
-    const meta=document.createElement('span');meta.textContent=(item.price==null?'—':'RM '+item.price.toFixed(2))+'  •  '+(item.duration>0?(item.duration%60===0?(item.duration/60)+'h':Math.floor(item.duration/60)+'h '+item.duration%60+'m'):'—');
-    copy.append(title,meta);b.append(copy);
-    if(chosen===item.name){const controls=document.createElement('span');controls.className='nd-picker-qty';for(const delta of [-1,1]){const k=document.createElement('span');k.setAttribute('role','button');k.tabIndex=0;k.textContent=delta<0?'−':'+';const act=e=>{e.stopPropagation();quantity=Math.max(0,quantity+delta);if(!quantity){chosen='';quantity=1}draw()};k.onclick=act;k.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();act(e)}};if(delta>0){const n=document.createElement('b');n.textContent=quantity;controls.append(n)}controls.append(k)}b.append(controls)}
-    b.onclick=()=>{if(chosen!==item.name){chosen=item.name;quantity=1}draw()};resultHost.append(b);
-
-   });
+   const series=new Map();
+   for(const item of shown){const title=serviceSeriesTitle(item.name),key=title.toLowerCase();if(!series.has(key))series.set(key,{title,items:[]});series.get(key).items.push(item);}
+   for(const s of series.values()){
+    const panel=document.createElement('section');panel.className='nd-booking-service-series';
+    const heading=document.createElement('h4');heading.textContent=s.title;panel.append(heading);
+    const row=document.createElement('div');row.className='nd-booking-service-options';
+    s.items.sort((a,b)=>a.duration-b.duration||a.name.localeCompare(b.name)).forEach(item=>{
+     const b=document.createElement('button');b.type='button';b.className='nd-booking-service-option'+(chosen===item.name?' selected':'');
+     const unit=item.duration>0?item.duration+' MIN':'选择';
+     const price=item.price==null?'RM —':'RM '+item.price.toFixed(2);
+     b.innerHTML='<strong>'+escPicker(unit)+'</strong><small>'+escPicker(price)+'</small>';
+     b.title=item.name;b.setAttribute('aria-label',item.name+' '+price);
+     b.onclick=()=>{chosen=item.name;quantity=1;draw()};row.append(b);
+    });
+    panel.append(row);resultHost.append(panel);
+   }
   }
   function close(){sheet.querySelector('.nd-picker-benefits')?.remove();++servicePickerSerial;sheet.hidden=true;document.body.classList.remove('nd-service-picker-open');chosen='';}
   new MutationObserver(()=>{if(!pickerContext&&el('ndProBookingModal').hidden&&!sheet.hidden)close()}).observe(el('ndProBookingModal'),{attributes:true,attributeFilter:['hidden']});
@@ -44510,6 +44522,9 @@ let guestCount=1;
    // Existing records retain their original booking staff, never the current editor.
    ndDrawBookers(existing||[]);
  }
+ window.ndRefreshNewBookingOwner=()=>{
+   if(!form.elements.appointment_id.value)ndDrawBookers(ndLoginEmployeeId?[String(ndLoginEmployeeId)]:[]);
+ };
  form.elements.branch.addEventListener('change',()=>{refreshGuestWorkers(false);});
  mainWorker.addEventListener('change',()=>{refreshGuestWorkers(false);ndPaintWorkers();});
  el('proGuestsMinus').onclick=()=>{guestCount=Math.max(1,guestCount-1);updateGuests();ndPaintWorkers();};
@@ -46367,6 +46382,32 @@ function ndMenuHome(host){
  host.querySelector('#ndmSearch').oninput=e=>host.querySelectorAll('.ndm-row').forEach(b=>b.hidden=!b.textContent.toLowerCase().includes(e.target.value.toLowerCase()));
  host.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{let k=b.dataset.m;if(k==='back'){active='home';render()}else if(k==='menu'||k==='items'){ndMenuTab=k;ndMenuHome(host)}else if(k==='promotion'){ndMenuAllEditor(host,'promotion')}else if(k==='all_edit'){ndMenuAllEditor(host)}else if(k==='custom'){ndOpenSectionSettings(host,()=>ndMenuHome(host))}else if(k==='default'||k==='catalog'){ndMenuInside=true;ndRenderCatalogBase(host)}else if(['products','packages','gift_cards'].includes(k)){active=k;render()}else if(['member_card','discount','deposit'].includes(k)){ndMenuAllEditor(host,k)}else alert('线上渠道尚未连接');});
 }
+// A shared settings-menu layout. Preserve the original item buttons (and their
+// click, edit, stock and swipe handlers); only regroup their presentation.
+function ndSettingsSeries(host,selector,items,kind){
+ const container=host.querySelector(kind==='editor'?'.nd-menu-all-editor .ndm-card':'.nd-svc-items');
+ if(!container)return;
+ const buttons=[...container.querySelectorAll(selector)];if(!buttons.length)return;
+ const series=new Map();
+ const titleOf=name=>String(name||'').replace(/(?:30|45|60|75|90|120|150|180)\s*(?:min(?:ute)?s?|分钟|分鐘|分)/ig,' ').replace(/(?:1|1\.5|2|2\.5|3)\s*(?:h(?:ou)?rs?|小时|小時)/ig,' ').replace(/\s+/g,' ').replace(/^[\s\-–()（）|｜]+|[\s\-–()（）|｜]+$/g,'').trim();
+ const valueOf=x=>{const n=String(x.name||''),folder=String(x.folder||x.folder_name||'');const d=Number(x.duration||x.duration_minutes)||Number(n.match(/(30|45|60|75|90|120|150|180)\s*(?:min|分钟|分鐘)/i)?.[1])||0;const c=Number(folder.match(/(\d+)\s*次/)?.[1]||n.match(/(\d+)\s*次/)?.[1])||0;const spec=n.match(/(\d+(?:\.\d+)?)\s*(ML|L|KG|G|PCS|片|支)/i);return {d,c,spec:spec?Number(spec[1])*(/^(L|KG)$/i.test(spec[2])?1000:1):0};};
+ buttons.forEach((button,i)=>{const x=items[i];if(!x)return;const t=kind==='product'?(String(x.folder||x.folder_name||x.section||'其他产品').trim()||'其他产品'):kind==='credit'&&Number(x.price)>0?'CREDIT · RM '+Number(x.price).toFixed(2):kind==='credit'?(String(x.section||x.section_name||'CREDIT').trim()||'CREDIT'):titleOf(x.name)||String(x.name||'');const groupKey=(kind==='editor'?String(x.item_type)+'|':'')+t.toLowerCase();if(!series.has(groupKey))series.set(groupKey,{title:t,variants:[]});series.get(groupKey).variants.push({button,x,i,v:valueOf(x)});});
+ const anchor=buttons[0],parent=anchor.parentElement,marker=document.createComment('settings series');parent.insertBefore(marker,anchor);const fragment=document.createDocumentFragment();
+ for(const group of series.values()){
+  const section=document.createElement('section');section.className='nd-settings-series';const heading=document.createElement('h4');heading.textContent=group.title;section.append(heading);
+  const row=document.createElement('div');row.className='nd-settings-series-row';
+  group.variants.sort((a,b)=>a.v.d-b.v.d||a.v.c-b.v.c||a.v.spec-b.v.spec||a.i-b.i).forEach(({button,x,v})=>{
+   button.classList.add('nd-settings-series-option');
+   const bonus=Number(x.credits||0)-Number(x.price||0);
+   const label=kind==='product'?String(x.name||''):kind==='credit'&&bonus>0?'送 RM '+bonus.toFixed(2):v.d?v.d+' MIN':v.c?v.c+' 次':String(x.name||'');
+   const amount='RM '+Number(x.price||0).toFixed(2);
+   const copy=button.querySelector('.nd-svc-copy,.nd-sale-product-info')||button.querySelector('span');
+   if(copy){copy.innerHTML='';const strong=document.createElement('strong');strong.textContent=label;const small=document.createElement('small');small.textContent=amount;copy.append(strong,small);}
+   row.append(button);
+  });section.append(row);fragment.append(section);
+ }
+ parent.replaceChild(fragment,marker);
+}
 function ndMenuAllEditor(host,type='all'){
  if(!document.getElementById('nd-menu-all-editor-style')){const style=document.createElement('style');style.id='nd-menu-all-editor-style';style.textContent=`.nd-menu-all-editor{min-height:100%;padding-bottom:40px}.nd-menu-all-editor>p{font-size:13px;line-height:1.55;color:#7d899a;margin:4px 0 16px}.nd-menu-all-editor #ndMenuAllSearch{width:100%;height:48px;border:0;border-radius:15px;background:#e9ebf1;padding:0 15px;font-size:15px;outline-color:#3977f5}.nd-menu-all-types{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:15px 0}.nd-menu-all-types button{flex:none;border:0;border-radius:13px;background:#fff;color:#546177;font-size:13px;font-weight:700;padding:12px 15px}.nd-menu-all-types button.on{background:#3977f5;color:#fff}.nd-menu-all-editor .ndm-card{overflow:hidden;border-radius:18px}.nd-menu-all-editor .ndm-row{min-height:70px;gap:12px;padding:13px 16px}.nd-menu-all-editor .ndm-row>span{min-width:0;flex:1;text-align:left;overflow-wrap:anywhere}.nd-menu-all-editor .ndm-row>small{white-space:nowrap;color:#3977f5;font-size:13px}.nd-menu-edit-overlay{position:fixed;z-index:2147483000;inset:0;background:#1b29488c;display:flex;align-items:flex-end;justify-content:center}.nd-menu-edit-sheet{width:min(100%,560px);max-height:92dvh;overflow:auto;background:#f5f6fa;border-radius:26px 26px 0 0;padding:24px 22px calc(24px + env(safe-area-inset-bottom));box-shadow:0 -16px 60px #1b294822;display:grid;gap:17px}.nd-menu-edit-sheet header{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:20px;color:#202b40}.nd-menu-edit-sheet header button{border:0;background:#e5eaf4;border-radius:50%;width:36px;height:36px;font-size:25px;color:#516078}.nd-menu-edit-sheet label{display:grid;gap:8px;font-size:13px;font-weight:700;color:#606d82}.nd-menu-edit-sheet input,.nd-menu-edit-sheet select{width:100%;height:52px;border:1px solid #dfe5f1;border-radius:13px;background:#fff;padding:0 15px;font-size:16px;color:#202b40;box-sizing:border-box}.nd-menu-edit-sheet [data-edit-save]{height:54px;background:#3977f5;border:0;border-radius:15px;color:white;font-weight:800;font-size:16px}.nd-menu-edit-sheet [data-edit-save]:disabled{opacity:.55}.nd-menu-edit-sheet [role=status]{color:#d14b55;font-size:13px;margin:0}`;document.head.append(style)}
  if(!document.getElementById('nd-menu-csv-style')){const style=document.createElement('style');style.id='nd-menu-csv-style';style.textContent='.nd-menu-import-label{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;background:white;border-radius:14px;padding:12px 14px;color:#3977f5;font-weight:700;font-size:13px;margin-bottom:8px}.nd-menu-import-label input{max-width:100%;font-size:12px;color:#64748b}.nd-menu-all-editor #ndMenuImportStatus{font-size:12px;line-height:1.5;color:#5c7299;min-height:0}';document.head.append(style)}
@@ -46399,6 +46440,7 @@ function ndMenuAllEditor(host,type='all'){
  const draw=()=>{
   const rows=ndCloudCatalog.filter(x=>x.is_active!==false&&(filter==='all'||(filter==='promotion'?ndPromoSetting(x):filter==='promo_daily'?ndPromoSettingKind(x)==='PROMOTION':filter==='promo_event'?ndPromoSettingKind(x)==='活动优惠':x.item_type===filter&&(filter!=='service'||!ndPromoSetting(x))))&&(!search||(x.name+' '+x.sku).toLowerCase().includes(search.toLowerCase())));
   host.innerHTML=`<section class="ndm nd-menu-all-editor"><button class="ndm-back" data-all-back>‹</button><h1>菜单项目</h1><p>按 SKU 统一关联菜单与购物车。上传服务、产品、配套 CSV 后先核对数量，确认才会覆盖并同步。</p><label class="nd-menu-import-label">导入 / 同步 SKU CSV <input id="ndMenuCsvFiles" type="file" accept=".csv,.CSV,text/csv" multiple></label><p id="ndMenuImportStatus" role="status"></p><input type="search" id="ndMenuAllSearch" placeholder="搜索名字或 SKU" value="${esc(search)}"><nav class="nd-menu-all-types">${supported.map(([v,n])=>`<button type="button" data-all-type="${v}" class="${filter===v?'on':''}">${n}</button>`).join('')}</nav><div class="ndm-card">${rows.map(x=>`<button class="ndm-row" data-all-sku="${esc(x.sku)}" data-all-kind="${esc(x.item_type)}"><span><strong>${esc(x.name)}</strong><small style="display:block;margin:3px 0 0;font-size:11px;color:#8a94a5">${ndPromoSetting(x)?ndPromoSettingKind(x)+' · '+(Number(x.duration_minutes)>0?Number(x.duration_minutes)+' MIN':'未设置时长'):esc(x.item_type)} · ${esc(x.sku)}</small></span><small>RM ${Number(x.price||0).toFixed(2)}　›</small></button>`).join('')||'<p>没有匹配项目；若菜单尚未导入 Supabase，请先完成菜单数据导入。</p>'}</div></section>`;
+  ndSettingsSeries(host,'[data-all-sku]',rows,'editor');
   host.querySelector('#ndMenuCsvFiles').onchange=async e=>{const files=[...e.target.files];const status=host.querySelector('#ndMenuImportStatus');status.textContent='检查 CSV 中…';e.target.disabled=true;try{const count=await syncCsv(files);if(count){draw();host.querySelector('#ndMenuImportStatus').textContent='已同步 '+count+' 个 SKU；请重新打开购物车查看最新价格。';}}catch(err){status.textContent='同步未完成：'+(err.message||err)}finally{const input=host.querySelector('#ndMenuCsvFiles');if(input)input.disabled=false}};
   host.querySelector('[data-all-back]').onclick=()=>ndMenuHome(host);
   host.querySelector('#ndMenuAllSearch').oninput=e=>{search=e.target.value;const pos=e.target.selectionStart;draw();const field=host.querySelector('#ndMenuAllSearch');field.focus();field.setSelectionRange(pos,pos)};
@@ -46604,7 +46646,7 @@ async function ndRefreshProductStock(host){
 function renderProducts(host){ndDrawProducts(host);void ndRefreshProductStock(host)}
 function ndDrawProducts(host){
  if(!host?.isConnected)return;
- const f=ndProductFilter; const ids=ndMaterialIds(); const departmentRows=ndProProductCsv.filter(p=>ndInventoryMode||(nd82Active(p,['product','giftcard'])&&ids.has(String(p.sku))===(ndProductDepartment==='material')));
+ const f=ndProductFilter;f.folder='全部'; const ids=ndMaterialIds(); const departmentRows=ndProProductCsv.filter(p=>ndInventoryMode||(nd82Active(p,['product','giftcard'])&&ids.has(String(p.sku))===(ndProductDepartment==='material')));
  const groups=['全部',...new Set(departmentRows.map(p=>p.section).filter(Boolean))];
  if(!groups.includes(f.section))f.section='全部';
  const files=['全部',...new Set(departmentRows.filter(p=>f.section==='全部'||p.section===f.section).map(p=>p.folder).filter(Boolean))];
@@ -46622,6 +46664,7 @@ function ndDrawProducts(host){
  <div class="nd-prod-filters"><label>${tr('Folder','文件夹')}<select id="ndProdFolder">${files.map(x=>`<option ${f.folder===x?'selected':''} value="${esc(x)}">${esc(x)}</option>`).join('')}</select></label><label>${tr('Branch stock','分行库存')}<select id="ndProdBranch">${['全部',...ndStockBranches].map(x=>`<option ${f.branch===x?'selected':''} value="${esc(x)}">${x==='全部'?tr('All Branches','全部分行'):esc(x)}</option>`).join('')}</select></label></div>
  <div class="nd-svc-items"><div class="nd-prod-summary">${items.length} ${tr('products','项产品')}${ndProductStock.state==='ready'?' · '+tr('Selected stock: ','所选库存：')+items.reduce((n,p)=>n+count(p.sku),0):''}</div>${items.length?items.map(p=>`<button type="button" class="nd-svc-item" data-prod-sku="${esc(p.sku)}"><span class="nd-svc-placeholder">▧</span><span class="nd-svc-copy"><strong>${esc(p.name)}</strong><small>${esc(p.section)}${p.folder?' · '+esc(p.folder):''} · SKU ${esc(p.sku)}</small><b>RM ${Number(p.price).toFixed(2)}</b></span>${stockLabel(p)}</button>`).join(''):`<div class="nd-svc-empty">${tr('No products','没有产品')}</div>`}</div>
  <div id="ndProdDetails"></div></div>`;
+ ndSettingsSeries(host,'[data-prod-sku]',items,'product');
  host.querySelectorAll('[data-dept]').forEach(b=>b.onclick=()=>{ndProductDepartment=b.dataset.dept;f.section=f.folder='全部';ndDrawProducts(host)});
  host.querySelector('[data-dept-manage]')?.addEventListener('click',()=>{const d=document.createElement('dialog');d.className='nd-material-manager';const chosen=ndMaterialIds();d.innerHTML='<header>物料部 <button data-close>×</button></header><input type="search" placeholder="搜索名称 / SKU"><div data-list></div><button data-save>保存</button>';document.body.append(d);const draw=()=>{const q=d.querySelector('input').value.toLowerCase();d.querySelector('[data-list]').innerHTML=ndProProductCsv.filter(p=>[p.name,p.sku].join(' ').toLowerCase().includes(q)).map(p=>`<label><input type="checkbox" value="${esc(p.sku)}" ${chosen.has(String(p.sku))?'checked':''}>${esc(p.name)} · ${esc(p.sku)}</label>`).join('')};d.querySelector('input').oninput=draw;d.querySelector('[data-list]').onchange=e=>{if(e.target.checked)chosen.add(e.target.value);else chosen.delete(e.target.value)};d.querySelector('[data-close]').onclick=()=>d.close();d.querySelector('[data-save]').onclick=()=>{try{localStorage.setItem(ndMaterialKey,JSON.stringify([...chosen]));d.close();ndDrawProducts(host)}catch(e){alert('保存失败')}};d.onclose=()=>d.remove();draw();d.showModal()});
  host.querySelector('[data-prod-back]').onclick=()=>{ndInventoryMode=false;active='home';render()};
@@ -46653,6 +46696,7 @@ function ndDrawCommercialCatalog(host,kind){
  const entries=[...bySku.values()].filter(x=>x.is_active!==false&&x.status!=='Disabled').map(x=>kind==='packages'?x:({...x,...nd76CreditCategory(x)}));
  const title=kind==='packages'?tr('Packages','配套'):tr('Top Up','充值');
  const state=ndCommercialFilters[kind];
+ state.folder='全部';
  const sections=['全部',...new Set(entries.map(x=>x.section).filter(Boolean))];
  if(!sections.includes(state.section))state.section='全部';
  const folders=['全部',...new Set(entries.filter(x=>state.section==='全部'||x.section===state.section).map(x=>x.folder).filter(Boolean))];
@@ -46694,6 +46738,7 @@ function ndDrawCommercialCatalog(host,kind){
   <div class="nd-svc-items">${matches.length?matches.map(x=>`<button type="button" class="nd-svc-item" data-com-sku="${esc(x.sku)}"><span class="nd-svc-placeholder">▧</span><span class="nd-svc-copy"><strong>${esc(x.name)}</strong><b>${m(x.price)}</b></span><span class="nd-svc-status">${esc(x.section)}</span></button>`).join(''):`<div class="nd-svc-empty">${tr('No matching items','没有符合条件的项目')}</div>`}</div>
   <div id="ndComDetails"></div>
  </div>`;
+ ndSettingsSeries(host,'[data-com-sku]',matches,kind==='packages'?'packages':'credit');
  host.querySelector('[data-com-back]').onclick=()=>{active='home';render()};
  host.querySelector('[data-com-search]').onclick=()=>{host.querySelector('.nd-commercial-page').classList.toggle('nd-com-searching');host.querySelector('#ndComQuery').focus()};
  host.querySelector('#ndComQuery').oninput=e=>{const v=e.target.value,pos=e.target.selectionStart;state.query=v;ndDrawCommercialCatalog(host,kind);host.querySelector('.nd-commercial-page').classList.add('nd-com-searching');const input=host.querySelector('#ndComQuery');input.focus();input.setSelectionRange(pos,pos)};
@@ -46860,6 +46905,7 @@ function ndDrawCommissionCsv(host){
 
 function ndRenderCatalogBase(host){
  const filters=ndServiceFilter;
+ filters.folder='全部';
  const csvSectionsByName=new Map(ndSectionData().map(x=>[String(x.name).trim().toLowerCase(),{section:x.section,folder:x.folder}]));
  const fromCloud=services.filter(s=>nd82Active(s,['service'])).map(s=>{const pp=prices.filter(p=>String(p.service_id)===String(s.id));const csvInfo=csvSectionsByName.get(String(s.name_zh||s.name_en||'').trim().toLowerCase())||csvSectionsByName.get(String(s.name_en||'').trim().toLowerCase());return {id:s.id,name:lang==='zh'&&s.name_zh?s.name_zh:s.name_en,price:pp[0]?.price??0,section:String(s.section_name||s.section||csvInfo?.section||'未分类').trim()||'未分类',folder:String(s.folder_name||s.folder||csvInfo?.folder||'其他').trim()||'其他',duration:s.duration_minutes||0,status:s.available_for_booking===false?'Disabled':'Enabled',source:'cloud',branchPrices:pp};});
  const seen=new Set(fromCloud.map(x=>String(x.name).trim().toLowerCase()));
@@ -46885,6 +46931,7 @@ function ndRenderCatalogBase(host){
   <div id="ndSvcAddPanel" hidden><div class="nd-svc-overlay" data-svc-close></div><section class="nd-svc-sheet"><header><strong>${tr('Add Service','新增服务')}</strong><button type="button" data-svc-close>✕</button></header><form id="proItemForm" class="nd-svc-form">${field('Service name / 服务名称','<input name="name_en" required>')}${field('Type / 类型',`<select name="item_type">${opt([['service','Service'],['product','Product'],['package','Package'],['discount','Discount'],['gift_card','Gift Card'],['deposit','Deposit']],'service')}</select>`)}${field('Duration (minutes) / 时长','<input name="duration" type="number" min="0" step="5" value="60">')}${field('Branch / 分行',`<select name="branch">${opt(valid.map(v=>[v,v]),'Eco Botanic')}</select>`)}${field('Price (RM) / 售价','<input name="price" type="number" min="0" step="0.01" value="0" required>')}<button class="pro-action" type="submit">${tr('Save to Pro Beta','保存到系统')}</button></form></section></div>
   <div id="ndSvcPreview" hidden></div>
  </div>`;
+ ndSettingsSeries(host,'[data-nd-edit-service],[data-svc-preview]',results,'service');
  const rerender=()=>ndRenderCatalogBase(host);
  host.querySelector('[data-svc-back]').onclick=()=>ndMenuHome(host);
  host.querySelector('#ndSvcSearch').oninput=e=>{filters.query=e.target.value;const focus=e.target.selectionStart;rerender();let inp=host.querySelector('#ndSvcSearch');inp.focus();inp.setSelectionRange(focus,focus)};
@@ -47813,7 +47860,7 @@ body > #ndProHamburger.nd-pro-portal-menu {
  body.nd-booking-overlay-active #ndProHamburger,
  body.nd-booking-overlay-active #mobileSidebarBtn,
  body.nd-booking-overlay-active [aria-label="Open Nature’s Dao Pro side menu"]{visibility:hidden!important;opacity:0!important;pointer-events:none!important}
- #ndProBookingModal .nd-booking-team-panel{display:none!important}
+ #ndProBookingModal .nd-booking-team-panel{display:block!important}
  #ndProBookingModal .pro-field:has([name="employee"])>h4,
  #ndProBookingModal .pro-field:has([name="employee"])>.nd-booking-staff-help{display:none!important}
  #ndProBookingModal .pro-field:has([name="employee"])>.nd-appointment-staff-toggle{display:block!important}
@@ -51175,7 +51222,7 @@ html body dialog.nd-exclusion-dialog>button{flex:none!important;margin:0!importa
 </style>
 
 <style id="nd-unified-booking-final-20261129">
-html body #ndProBookingModal #proAppointmentForm>.nd-booking-team-panel{display:block!important;margin:10px 0!important;padding:10px 12px!important;background:white!important}
+html body #ndProBookingModal #proAppointmentForm>.nd-booking-team-panel{display:none!important;margin:10px 0!important;padding:10px 12px!important;background:white!important}
 html body #ndProBookingModal #proAppointmentForm>.proref-actions{display:flex!important;position:sticky!important;bottom:0!important;z-index:50!important;background:white!important;padding:8px 0 max(8px,env(safe-area-inset-bottom))!important}
 html body #ndProBookingModal #proAppointmentForm>.proref-actions #proAppointmentSave{display:block!important;flex:1!important;min-height:40px!important}
 </style>
@@ -51734,4 +51781,33 @@ html body .nd-sale-products .nd-product-series-row>.nd-credit-bonus-option{flex:
 html body .nd-credit-bonus-option .nd-sale-product-info{display:flex!important;flex-direction:column!important;gap:7px!important}
 html body .nd-credit-bonus-option .nd-sale-product-info strong{font-size:13px!important;color:#79639b!important}
 html body .nd-credit-bonus-option .nd-sale-product-info small{font-size:10px!important;color:#857b8c!important;line-height:1.4!important;white-space:normal!important}
+</style>
+<style id="nd-booking-service-series-picker-20261130">
+html body .nd-service-picker .nd-service-durations{display:none!important}
+html body .nd-service-picker .nd-service-results{display:block!important;padding:10px 12px 90px!important;background:#f2f2f7!important}
+html body .nd-service-picker .nd-booking-service-series{display:block!important;background:#fff!important;border:1px solid #e8e3ed!important;border-radius:12px!important;margin:0 0 10px!important;padding:11px!important;box-shadow:none!important}
+html body .nd-service-picker .nd-booking-service-series h4{font-size:14px!important;font-weight:750!important;color:#3c3545!important;margin:0 0 9px!important;line-height:1.4!important}
+html body .nd-service-picker .nd-booking-service-options{display:flex!important;flex-wrap:nowrap!important;gap:8px!important;overflow-x:auto!important;overflow-y:hidden!important;scroll-snap-type:x proximity!important;-webkit-overflow-scrolling:touch!important;padding:1px 0 6px!important;scrollbar-width:thin!important}
+html body .nd-service-picker .nd-booking-service-option{flex:0 0 94px!important;min-width:94px!important;max-width:94px!important;min-height:66px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:6px!important;border:1px solid #e7e1ed!important;border-radius:10px!important;background:#faf9fc!important;color:#54495f!important;scroll-snap-align:start!important;padding:9px 5px!important}
+html body .nd-service-picker .nd-booking-service-option strong{font-size:12px!important;font-weight:750!important;line-height:1.15!important;white-space:nowrap!important}
+html body .nd-service-picker .nd-booking-service-option small{font-size:11px!important;color:#82748d!important;white-space:nowrap!important}
+html body .nd-service-picker .nd-booking-service-option.selected{background:#f0ebf8!important;color:#785cab!important;border-color:#987cbd!important}
+html body .nd-service-picker .nd-booking-service-option.selected small{color:#785cab!important}
+</style>
+<style id="nd-settings-unified-series-20261130">
+html body .nd-svc-page .nd-svc-categories:has([data-svc-folder]),
+html body .nd-commercial-page .nd-svc-categories:has([data-com-folder]),
+html body .nd-prod-page .nd-prod-filters label:has(#ndProdFolder){display:none!important}
+html body .nd-svc-page .nd-svc-items:has(.nd-settings-series),
+html body .nd-commercial-page .nd-svc-items:has(.nd-settings-series){background:transparent!important;padding:0 12px!important;overflow:visible!important}
+html body .nd-settings-series{min-width:0!important;background:#fff!important;border:1px solid #ebe6ee!important;border-radius:12px!important;padding:11px!important;margin:0 0 10px!important;box-shadow:none!important}
+html body .nd-settings-series h4{font-size:14px!important;font-weight:750!important;color:#433b4d!important;line-height:1.4!important;margin:0 0 9px!important}
+html body .nd-settings-series-row{display:flex!important;flex-wrap:nowrap!important;gap:8px!important;overflow-x:auto!important;overflow-y:hidden!important;scroll-snap-type:x proximity!important;-webkit-overflow-scrolling:touch!important;scrollbar-width:thin!important;padding:1px 0 6px!important}
+html body .nd-settings-series-row .nd-settings-series-option{box-sizing:border-box!important;flex:0 0 124px!important;width:124px!important;min-width:124px!important;max-width:124px!important;min-height:69px!important;display:flex!important;flex-direction:column!important;justify-content:center!important;align-items:center!important;gap:5px!important;background:#faf9fc!important;border:1px solid #e8e2ef!important;border-radius:10px!important;padding:9px 6px!important;scroll-snap-align:start!important;text-align:center!important;box-shadow:none!important}
+html body .nd-settings-series-option .nd-svc-placeholder,html body .nd-settings-series-option .nd-svc-status,html body .nd-settings-series-option .nd-prod-qty{display:none!important}
+html body .nd-settings-series-option .nd-svc-copy{width:100%!important;min-width:0!important;display:flex!important;flex-direction:column!important;align-items:center!important;gap:5px!important}
+html body .nd-settings-series-option strong{font-size:12px!important;font-weight:750!important;line-height:1.3!important;color:#4a4055!important;overflow-wrap:anywhere!important}
+html body .nd-settings-series-option small{font-size:11px!important;font-weight:500!important;color:#806f92!important;white-space:nowrap!important}
+html body .nd-menu-all-editor .nd-settings-series-row .nd81-menu-swipe{flex:0 0 124px!important;min-width:124px!important;width:124px!important;scroll-snap-align:start!important}
+html body .nd-menu-all-editor .nd-settings-series-row .nd81-menu-swipe .nd-settings-series-option{width:100%!important;min-width:0!important}
 </style>
