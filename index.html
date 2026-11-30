@@ -45496,8 +45496,8 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
    const isMemberExclusiveService=x=>x.category==='member'||/会员卡专享|MEMBER\s*EXCLUSIVE/i.test(String(x.section||''));
    const promoScope=x=>memberWalletExclusiveMode||(cat==='all'?true:cat==='promotion'?isPromo(x):!isPromo(x));
    const serviceRows=menu.filter(x=>(!treatmentPick||!/^[0-9]+$/.test(String(x.name||'').trim())||Number(x.price)>0)&&!x.nd66Hidden&&!x.groupLine&&promoScope(x)&&(cat==='custom'?x.category==='custom':x.type==='service'&&(memberWalletExclusiveMode?(isMemberExclusiveService(x)):!isMemberExclusiveService(x))));
-   const serviceParent=x=>{if(memberWalletExclusiveMode&&x.nd66Parent)return x.nd66Parent;if(!memberWalletExclusiveMode)return String(x.section||'').trim()||'未分类';const n=String(x.name||'');const types=[[/皇家|royal/i,'皇家护理'],[/足疗|脚底|foot/i,'足疗'],[/中泰|thai/i,'中泰式按摩'],[/精油|aromatherapy/i,'精油按摩'],[/指压|acupressure/i,'经络指压'],[/头疗|head/i,'头疗'],[/肩颈/,'肩颈护理']];const hits=types.filter(([re])=>re.test(n));return hits.length===1?hits[0][1]:hits.length>1?'综合护理':String(x.folder||'').trim()||'其他护理';};
-   const serviceSections=orderedCategoryNames([...new Set(serviceRows.map(serviceParent))],'section');
+   const serviceParent=x=>{if(cat==='promotion'&&!memberWalletExclusiveMode){const minutes=Number(x.duration)||Number(String(x.name||'').match(/(30|45|60|75|90|120|150|180)\s*(?:min|分钟|分鐘)/i)?.[1])||0;return minutes?minutes+' MIN':'其他';}if(memberWalletExclusiveMode&&x.nd66Parent)return x.nd66Parent;if(!memberWalletExclusiveMode)return String(x.section||'').trim()||'未分类';const n=String(x.name||'');const types=[[/皇家|royal/i,'皇家护理'],[/足疗|脚底|foot/i,'足疗'],[/中泰|thai/i,'中泰式按摩'],[/精油|aromatherapy/i,'精油按摩'],[/指压|acupressure/i,'经络指压'],[/头疗|head/i,'头疗'],[/肩颈/,'肩颈护理']];const hits=types.filter(([re])=>re.test(n));return hits.length===1?hits[0][1]:hits.length>1?'综合护理':String(x.folder||'').trim()||'其他护理';};
+   const serviceSections=cat==='promotion'&&!memberWalletExclusiveMode?[...new Set(serviceRows.map(serviceParent))].sort((a,b)=>(parseInt(b)||0)-(parseInt(a)||0)):orderedCategoryNames([...new Set(serviceRows.map(serviceParent))],'section');
    if(isHierarchy&&!(memberWalletExclusiveMode&&serviceSection==='all')&&!serviceSections.includes(serviceSection)){serviceSection=serviceSections[0]||'';serviceFolder='all';}
    const sectionRows=serviceRows.filter(x=>serviceSection==='all'||serviceParent(x)===serviceSection);
    const serviceFolders=orderedCategoryNames([...new Set(sectionRows.map(x=>String(x.folder||'').trim()||'其他'))],'folder',serviceSection);
@@ -45549,6 +45549,15 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
  };
  const renderHolds=()=>`<main class="nd-sale-scroll">${window.ndHoldReference(window.ndSharedPendingOrders?.list()||[],holdSearch,false)}</main>`;
  function render(){
+   // Preserve vertical and horizontal positions when a card is tapped.
+   // Replacing the full menu DOM used to jump to the top on every selection.
+   const previousShell=modal.querySelector('.nd-sale-shell'),sameStage=previousShell?.classList.contains('nd-sale-stage-'+stage);
+   const previousY=sameStage?(previousShell.querySelector('.nd-sale-scroll')?.scrollTop||0):0;
+   const previousX=sameStage?[...previousShell.querySelectorAll('.nd-sale-cat,.nd-sale-type-tabs,.nd-sale-time-choices,.nd-product-series-row')].map(el=>el.scrollLeft):[];
+   if(sameStage)requestAnimationFrame(()=>{
+     const scroll=modal.querySelector('.nd-sale-scroll');if(scroll)scroll.scrollTop=previousY;
+     [...modal.querySelectorAll('.nd-sale-cat,.nd-sale-type-tabs,.nd-sale-time-choices,.nd-product-series-row')].forEach((el,i)=>{el.scrollLeft=previousX[i]||0;});
+   });
    reconcileCartRights();
    modal.hidden=false;
    if(totalQty()&&!paymentSucceeded)holdOrder();
@@ -52292,6 +52301,98 @@ html body .nd-exp-entry-content #addPettyBtn{display:block!important;width:100%!
  };
 })();
 </script>
+<style id="nd-v20-full-page-mobile-audit">
+/* Home quick-entry cards were explicitly locked with touch-action:none.
+   That prevented page scrolling when a swipe started on a card. */
+html body #ndProBetaPage .nd-ref-home-extras button,
+html body #ndProBetaPage .nd-ref-home .nd-ref-lead,
+html body #ndProBetaPage .nd-ref-home .nd-ref-quick button{
+ touch-action:pan-x pan-y pinch-zoom!important;
+}
+/* Preserve free vertical scroll through member, settings, staff, expense and
+   booking panels, while native signature canvases keep their drawing gestures. */
+html body :is(#ndProMemberHome,#ndProProfileOverlay,#ndStaffManagementPage,#ndProBookingModal,#ndProRestModal,#ndMemberLedger,#ndMemberActivity,#ndStaffCalendarManager,#ndCalendarGearMenu,.nd-beta-finance-dialog,.nd-beta-expense-dialog,.nd-benefit-editor-overlay,.nd-service-picker){
+ max-width:100vw;box-sizing:border-box;
+ overscroll-behavior-y:auto!important;
+}
+html body :is(#ndProMemberHome,#ndProProfileOverlay,#ndStaffManagementPage,#ndMemberLedger,#ndMemberActivity) :is(main,.pro-scroll,.nmh-body,.npc-content,.nml-ledger-list,.nml-content,.nd-bstaff-list){
+ min-height:0!important;-webkit-overflow-scrolling:touch!important;
+ overscroll-behavior-y:auto!important;
+}
+html body :is(#ndProBookingModal,#ndProRestModal,#ndStaffCalendarManager,.nd-benefit-editor-overlay,.nd-service-picker) :is(.pro-booking-panel,.nd-field-content,.nd-service-picker-sheet,.nd-benefit-editor main,.nd-bstaff-list,.nd-staff-sheet-body){
+ min-height:0!important;-webkit-overflow-scrolling:touch!important;
+ overscroll-behavior-y:auto!important;
+}
+html body #ndProBetaPage .nd-ref-home{min-height:0!important;height:auto!important;overflow:visible!important}
+html body #ndProBetaPage .nd-ref-home :is(.nd-ref-lead,.nd-ref-quick button){-webkit-user-select:none;user-select:none}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products>.nd-sale-time-series,
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products>.nd-product-series{
+ flex-shrink:0!important;align-self:stretch!important;box-sizing:border-box!important;
+}
+/* Long multilingual labels should wrap inside a card, never widen the page. */
+html body :is(#ndProBetaPage,#ndProAppointmentSale,#ndProBookingModal,#ndProMemberHome) :is(.nd-sale-time-series,.nd-lux-card,.nd-sale-product,.nd-product-series-item,.nd-ref-lead,.nd-ref-quick button,.nd-service-item,.pro-card){
+ min-width:0!important;max-width:100%!important;box-sizing:border-box!important;
+}
+/* Fixed bottom actions must not cover the last selectable item. */
+html body #ndProAppointmentSale .nd-sale-shell .nd-sale-scroll{
+ scroll-padding-bottom:110px!important;
+}
+html body #ndProBetaPage:has(.nd-order-flow) {
+ scroll-padding-bottom:90px!important;
+}
+</style>
+<style id="nd-v19-mobile-card-scroll-repair">
+/* Two-axis touch on horizontal carousels: horizontal browsing still works,
+   while a vertical swipe on a card scrolls the surrounding page. */
+html body :is(#ndProAppointmentSale,#ndProBetaPage,#ndProBookingModal,.nd-service-picker,.nd54-picker) :is(.nd-sale-time-choices,.nd-product-series-row,.nd-sale-cat,.nd-sale-type-tabs,.nd-sale-durations,.nd-lux-strip,.nd-lux-secondary,.nd-ref-staff-scroll,.nd-order-type-tabs,.nd-order-filter,.nd-pos-categories,.nd-guest-service-tabs,.nd-service-picker-tabs,.nd-service-picker-categories,.nd-service-picker-list){
+ touch-action:pan-x pan-y pinch-zoom!important;
+ -webkit-overflow-scrolling:touch!important;
+ overscroll-behavior-x:contain!important;
+ overscroll-behavior-y:auto!important;
+}
+html body :is(#ndProAppointmentSale,#ndProBetaPage,#ndProBookingModal,.nd-service-picker,.nd54-picker) :is(.nd-sale-time-choice,.nd-order-product,.nd-lux-card,.nd-sale-product,.nd-service-item,.nd-ref-cart-item,.nd-hold-card,.nd-ref-lead,.nd-ref-quick button,.nd-room-tile){
+ touch-action:pan-x pan-y pinch-zoom!important;
+ -webkit-user-select:none;
+}
+/* Flex children must be allowed to shrink, otherwise iOS can trap the
+   scroll inside a too-tall non-scrolling card grid. */
+html body #ndProAppointmentSale .nd-sale-shell{min-height:0!important;max-height:100dvh!important}
+html body #ndProAppointmentSale .nd-sale-shell .nd-sale-scroll{flex:1 1 auto!important;min-height:0!important;overflow-y:auto!important;overflow-x:hidden!important;-webkit-overflow-scrolling:touch!important;overscroll-behavior-y:auto!important;touch-action:pan-x pan-y pinch-zoom!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products{height:auto!important;max-height:none!important;min-height:0!important;overflow:visible!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-time-series{height:auto!important;max-height:none!important;min-height:0!important}
+html body #ndProBetaPage:has(.nd-order-flow){overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;overscroll-behavior-y:auto!important}
+html body #ndProBetaPage .nd-order-flow{min-height:100dvh!important;height:auto!important;overflow:visible!important}
+html body #ndProBetaPage .nd-order-flow .nd-lux-sections{height:auto!important;overflow:visible!important}
+html body #ndProBookingModal .pro-booking-panel{overflow-y:auto!important;-webkit-overflow-scrolling:touch!important;overscroll-behavior-y:auto!important}
+html body .nd-service-picker :is(.nd-service-picker-body,.nd-service-picker-scroll,.nd-service-picker-list),
+html body .nd54-picker .nd-sale-scroll{min-height:0!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch!important}
+/* Prevent giant empty tiles and clipping when names/amounts are longer. */
+html body :is(#ndProAppointmentSale,#ndProBetaPage) :is(.nd-sale-time-series,.nd-product-series,.nd-lux-section){min-height:0!important;max-height:none!important}
+html body :is(#ndProAppointmentSale,#ndProBetaPage) :is(.nd-sale-time-series>h4,.nd-lux-section-head h3,.nd-sale-product-info strong,.nd-lux-name){overflow-wrap:anywhere!important;word-break:normal!important}
+@media(max-width:760px){
+ html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-scroll{padding-bottom:calc(90px + env(safe-area-inset-bottom))!important}
+ html body #ndProBetaPage .nd-order-flow[data-order-stage="products"]{padding-bottom:calc(95px + env(safe-area-inset-bottom))!important}
+}
+</style>
+<style id="nd-v18-premium-sale-card-design">
+/* Promotional categories are durations, followed by one compact service
+   series per row; no tall empty cards or second "PROMOTION" filter. */
+html body #ndProAppointmentSale .nd-sale-stage-menu{background:#f6f4f7!important;color:#342d41!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-cat{display:flex!important;gap:7px!important;overflow-x:auto!important;padding:10px 12px!important;scrollbar-width:none!important;background:#f6f4f7!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-cat button{flex:0 0 auto!important;width:auto!important;min-width:74px!important;min-height:35px!important;height:35px!important;border:1px solid #e7e0eb!important;border-radius:18px!important;background:#fff!important;color:#6b6277!important;padding:7px 13px!important;font-size:12px!important;font-weight:700!important;box-shadow:none!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-cat button.active{background:#806da8!important;border-color:#806da8!important;color:white!important;box-shadow:0 3px 10px #806da82a!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products{display:flex!important;flex-direction:column!important;gap:10px!important;padding:9px 12px 16px!important;align-items:stretch!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products>.nd-sale-time-series{display:block!important;flex:none!important;width:100%!important;height:auto!important;min-height:0!important;max-height:none!important;margin:0!important;padding:12px!important;border:1px solid #ece7ef!important;border-radius:16px!important;background:#fff!important;box-shadow:0 3px 12px #342d4109!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-time-series>h4{display:block!important;font-size:13px!important;color:#393348!important;font-weight:750!important;line-height:1.45!important;margin:0 0 11px!important;padding:0!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-time-series>.nd-sale-time-choices{display:flex!important;flex-wrap:nowrap!important;gap:8px!important;min-height:0!important;height:auto!important;overflow-x:auto!important;overflow-y:hidden!important;scrollbar-width:none!important;padding:1px 2px 6px!important;touch-action:pan-x!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-time-choices>.nd-sale-time-choice{position:relative!important;flex:0 0 114px!important;width:114px!important;min-width:114px!important;max-width:114px!important;height:87px!important;min-height:87px!important;max-height:87px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:8px!important;padding:8px 7px!important;border:1px solid #e3dae9!important;border-radius:13px!important;background:linear-gradient(145deg,#fff,#faf8fc)!important;box-shadow:none!important;text-align:center!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-time-choices>.nd-sale-time-choice strong{font-size:13px!important;color:#514267!important;font-weight:800!important;line-height:1.2!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-time-choices>.nd-sale-time-choice small{font-size:12px!important;color:#aa8b56!important;font-weight:750!important;line-height:1.2!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-time-choices>.nd-sale-time-choice:has(.nd-sale-count){background:#f1ecf7!important;border-color:#947db5!important;box-shadow:inset 0 0 0 1px #947db525!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-time-choice .nd-sale-count{position:absolute!important;top:4px!important;right:4px!important;min-width:18px!important;min-height:18px!important;border-radius:9px!important;background:#806da8!important;color:white!important;font-size:10px!important}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-time-choice .nd-sale-drag-handle{display:none!important}
+@media(max-width:420px){html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-time-choices>.nd-sale-time-choice{flex-basis:104px!important;width:104px!important;min-width:104px!important;max-width:104px!important}}
+</style>
 <style id="nd-v17-booking-service-clean">
 /* A guest-specific service selector already represents the active guest.
    Hide the old global service selector only while that selector is present. */
