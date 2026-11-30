@@ -45282,7 +45282,8 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
    const productFolders=orderedCategoryNames([...new Set(scopedProducts.map(productChild))],'product-folder',cat+':'+serviceSection);
    const creditNested=cat==='custom'&&serviceSection==='CREDIT'; const creditParent=creditNested?serviceFolder.split('::')[0]:serviceFolder; const creditLeaf=creditNested?serviceFolder.split('::')[1]||'all':'all';
    if(!isHierarchy&&serviceFolder!=='all'&&!productFolders.includes(creditParent))serviceFolder='all';
-   const productFolderMatch=x=>serviceFolder==='all'||(productChild(x)===(creditNested?creditParent:serviceFolder)&&(!creditNested||creditLeaf==='all'||nd76CreditCategory(x).folder===creditLeaf));
+   // All menu types now use in-page grouping instead of a second-level folder filter.
+   const productFolderMatch=x=>true;
    const countForCategory=v=>Array.from(selected.entries()).reduce((sum,[id,qty])=>{const x=menu.find(item=>item.id===id);if(v==='service'&&!explicitMenuSelections.has(id))return sum;return sum+(x&&(v==='all'?x.type==='service':v==='service_all'?x.type==='service':(v==='credit'?x.type==='recharge':v==='custom'?x.category==='custom'&&x.type!=='recharge':x.category===v||x.type===v))?qty:0)},0);
    const quantityText=count=>count?` <span class="nd-sale-category-qty" aria-label="已选 ${count} 项">${count}</span>`:'';
    const folders=orderedCategoryNames([...new Set(menu.filter(x=>!x.groupLine&&(cat==='custom'?x.category==='custom':x.type===cat)).map(x=>String(x.folder||x.section||'').trim()).filter(x=>x&&x!=='未分类'))],'subcat',cat);
@@ -45304,18 +45305,20 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
    const sectionRows=serviceRows.filter(x=>serviceSection==='all'||serviceParent(x)===serviceSection);
    const serviceFolders=orderedCategoryNames([...new Set(sectionRows.map(x=>String(x.folder||'').trim()||'其他'))],'folder',serviceSection);
    const minuteFoldersOnly=serviceFolders.length>0&&serviceFolders.every(f=>/^(?:30|45|60|75|90|120|150|180)\s*(?:min(?:ute)?s?|分钟|分鐘)$/i.test(f));
-   const servicePart=x=>!x.nd66Hidden&&promoScope(x)&&(cat==='custom'?true:memberWalletExclusiveMode?(isMemberExclusiveService(x)):!isMemberExclusiveService(x))&&(serviceSection==='all'||serviceParent(x)===serviceSection)&&(minuteFoldersOnly||serviceFolder==='all'||(String(x.folder||'').trim()||'其他')===serviceFolder);
+   // Service folders no longer filter the menu: show all durations directly
+   // beneath each service name in the selected top-level category.
+   const servicePart=x=>!x.nd66Hidden&&promoScope(x)&&(cat==='custom'?true:memberWalletExclusiveMode?(isMemberExclusiveService(x)):!isMemberExclusiveService(x))&&(serviceSection==='all'||serviceParent(x)===serviceSection);
    // Group bookings store selected IDs as base-id@appointment-id; the menu
    // shows the base card, so aggregate its actual selected appointment lines.
    const visibleSelectedQty=x=>Array.from(selected.entries()).reduce((sum,[id,qty])=>sum+(id===x.id||(id.startsWith(x.id+'@')&&groupLines.has(id))?qty:0),0);
    const buttons=!isHierarchy?[...productSections.map(s=>`<button type="button" class="${serviceSection===s?'active':''}" data-sale-product-section="${esc(s)}">${esc(s)}${quantityText(productRows.filter(x=>productParent(x)===s).reduce((n,x)=>n+visibleSelectedQty(x),0))}</button>`)].join(''):isHierarchy?[...serviceSections.map(s=>`<button type="button" class="${serviceSection===s?'active':''}" data-sale-service-section="${esc(s)}">${esc(s)}${quantityText(serviceRows.filter(x=>serviceParent(x)===s).reduce((sum,x)=>sum+visibleSelectedQty(x),0))}</button>`)].join(''):[`<button type="button" class="${subcat==='all'?'active':''}" data-sale-subcat="all">全部${quantityText(countForFolder('all'))}</button>`,...folders.map(folder=>`<button type="button" class="${subcat===folder?'active':''}" data-sale-subcat="${esc(folder)}">${esc(folder)}${quantityText(countForFolder(folder))}</button>`)].join('');
    const childButtons=!isHierarchy?(serviceSection!=='all'?[`<button type="button" data-sale-product-folder="all" class="${serviceFolder==='all'?'active':''}">全部${quantityText(scopedProducts.reduce((n,x)=>n+visibleSelectedQty(x),0))}</button>`,...productFolders.map(f=>`<button type="button" data-sale-product-folder="${esc(f)}" class="${(creditNested?creditParent:serviceFolder)===f?'active':''}">${esc(f)}${quantityText(scopedProducts.filter(x=>productChild(x)===f).reduce((n,x)=>n+visibleSelectedQty(x),0))}</button>`)].join(''):''):(serviceSection!=='all'||cat==='all'||memberWalletExclusiveMode)?[`<button type="button" data-sale-service-folder="all" class="${serviceFolder==='all'?'active':''}">全部</button>`,...serviceFolders.map(f=>`<button type="button" data-sale-service-folder="${esc(f)}" class="${serviceFolder===f?'active':''}">${esc(f)}${quantityText(sectionRows.filter(x=>(String(x.folder||'').trim()||'其他')===f).reduce((sum,x)=>sum+visibleSelectedQty(x),0))}</button>`)].join(''):'';
    const creditLeaves=creditNested&&creditParent!=='all'&&productFolders.includes(creditParent)?[...new Set(scopedProducts.filter(x=>productChild(x)===creditParent).map(x=>nd76CreditCategory(x).folder))]:[];
-   const creditLeafNav=creditLeaves.length?`<nav class="nd-sale-durations" aria-label="储值子类别">${['all',...creditLeaves].map(f=>`<button type="button" data-sale-product-folder="${esc(creditParent+'::'+f)}" class="${creditLeaf===f?'active':''}">${esc(f==='all'?'全部':f)}</button>`).join('')}</nav>`:'';
+   const creditLeafNav=''; // No nested subcategory: all credit options appear in their series row.
    // Created TREATMENT drafts belong in this order's cart, not as duplicate
    // creation cards in the catalog. Preserve their IDs and details for checkout.
    const matches=sortItems(menu.filter(x=>(!treatmentPick||!/^[0-9]+$/.test(String(x.name||'').trim())||Number(x.price)>0)&&!x.groupLine&&(!String(x.id).startsWith('nd:treatment:')||x.id==='nd:treatment:custom')&&(!isHierarchy?(cat==='custom'?(x.category==='custom'||['member_card','recharge'].includes(x.type))&&!['giftcard','discount'].includes(x.type)&&x.id!=='nd:member-card:custom':cat==='credit'?(x.type==='recharge'):x.type===cat)&&(serviceSection==='all'||productParent(x)===serviceSection)&&productFolderMatch(x):isHierarchy?(cat==='custom'?x.category==='custom':x.type==='service')&&servicePart(x):(cat==='custom'?x.category==='custom':x.type===cat)&&(subcat==='all'||(x.folder||x.section||'未分类')===subcat))&&(!query||normalize(x.name+' '+x.alt+' '+x.sku).includes(normalize(query)))&&(!favoritesOnly||false))).sort((a,b)=>(a.id==='nd:treatment:custom'?-1:b.id==='nd:treatment:custom'?1:0));
-   return `<div class="nd-sale-toolbar"><nav class="nd-sale-type-tabs" aria-label="订单项目类型">${[['promotion','优惠'],['member','会员专享'],['service','服务'],['product','产品'],['custom','自定义']].filter(([v])=>treatmentPick?(cat==='product'?v==='product':['service','member'].includes(v)):v!=='member'&&!(activeCreditBatch&&v==='promotion')).map(([v,label])=>`<button type="button" data-sale-cat="${v}" class="${(cat===v||(v==='service'&&cat==='wellness'))?'active':''}">${label}${quantityText(v==='promotion'||v==='service'?Array.from(selected.entries()).reduce((n,[id,q])=>{const x=menu.find(m=>m.id===id);return n+(x?.type==='service'&&(v==='promotion'?isPromo(x):!isPromo(x))?q:0)},0):countForCategory(v))}</button>`).join('')}</nav><div class="nd-sale-tools" ${treatmentPick?'hidden':''}>${showSearch?`<input data-sale-search type="search" placeholder="搜索" value="${esc(query)}"><button data-sale-search-close aria-label="关闭搜索">×</button>`:`<button data-sale-search-open aria-label="搜索">⌕</button>`}</div></div><nav class="nd-sale-cat" aria-label="母类别">${buttons}</nav>${!!childButtons&&!minuteFoldersOnly?`<nav class="nd-sale-durations" aria-label="子类别">${childButtons}</nav>`:''}${creditLeafNav}<main class="nd-sale-scroll"><div class="nd-sale-products">${matches.map(x=>`<button type="button" class="nd-sale-product" data-sale-add="${esc(x.id)}"><span class="nd-sale-product-info"><strong>${esc(x.name)}</strong><small>${x.id==="nd:treatment:custom"?"＋ 创建护理配套":x.customAnnualPrice?'点击填写年卡卖价 · 12个月':`RM ${money(x.price)}${x.type==="recharge"&&/分期/.test(x.section||'')?" · 分期":""}${x.type==="member_card"&&x.expiryMonths?" · "+x.expiryMonths+"月":""}`}</small></span><span class="nd-sale-drag-handle" aria-label="长按拖动调整项目顺序" title="长按拖动排序">⠿</span>${visibleSelectedQty(x)>0?`<em class="nd-sale-count" aria-label="已选 ${visibleSelectedQty(x)} 项">${visibleSelectedQty(x)}</em>`:''}</button>`).join('')||'<p class="nd-sale-empty">当前分类没有匹配项目，请切换分类。</p>'}</div></main><footer class="nd-sale-foot"><button data-sale-to-cart type="button" class="nd-sale-checkout">${treatmentPick?[...selected.values()].reduce((n,q)=>n+q,0):totalQty()} 项目 ｜ RM ${money(treatmentPick?[...selected].reduce((n,[id,q])=>n+(Number(menu.find(x=>String(x.id)===id)?.price)||0)*q,0):total())}</button></footer>`;
+   return `<div class="nd-sale-toolbar"><nav class="nd-sale-type-tabs" aria-label="订单项目类型">${[['promotion','优惠'],['member','会员专享'],['service','服务'],['product','产品'],['custom','自定义']].filter(([v])=>treatmentPick?(cat==='product'?v==='product':['service','member'].includes(v)):v!=='member'&&!(activeCreditBatch&&v==='promotion')).map(([v,label])=>`<button type="button" data-sale-cat="${v}" class="${(cat===v||(v==='service'&&cat==='wellness'))?'active':''}">${label}${quantityText(v==='promotion'||v==='service'?Array.from(selected.entries()).reduce((n,[id,q])=>{const x=menu.find(m=>m.id===id);return n+(x?.type==='service'&&(v==='promotion'?isPromo(x):!isPromo(x))?q:0)},0):countForCategory(v))}</button>`).join('')}</nav><div class="nd-sale-tools" ${treatmentPick?'hidden':''}>${showSearch?`<input data-sale-search type="search" placeholder="搜索" value="${esc(query)}"><button data-sale-search-close aria-label="关闭搜索">×</button>`:`<button data-sale-search-open aria-label="搜索">⌕</button>`}</div></div><nav class="nd-sale-cat" aria-label="母类别">${buttons}</nav>${creditLeafNav}<main class="nd-sale-scroll"><div class="nd-sale-products">${matches.map(x=>`<button type="button" class="nd-sale-product" data-sale-add="${esc(x.id)}"><span class="nd-sale-product-info"><strong>${esc(x.name)}</strong><small>${x.id==="nd:treatment:custom"?"＋ 创建护理配套":x.customAnnualPrice?'点击填写年卡卖价 · 12个月':`RM ${money(x.price)}${x.type==="recharge"&&/分期/.test(x.section||'')?" · 分期":""}${x.type==="member_card"&&x.expiryMonths?" · "+x.expiryMonths+"月":""}`}</small></span><span class="nd-sale-drag-handle" aria-label="长按拖动调整项目顺序" title="长按拖动排序">⠿</span>${visibleSelectedQty(x)>0?`<em class="nd-sale-count" aria-label="已选 ${visibleSelectedQty(x)} 项">${visibleSelectedQty(x)}</em>`:''}</button>`).join('')||'<p class="nd-sale-empty">当前分类没有匹配项目，请切换分类。</p>'}</div></main><footer class="nd-sale-foot"><button data-sale-to-cart type="button" class="nd-sale-checkout">${treatmentPick?[...selected.values()].reduce((n,q)=>n+q,0):totalQty()} 项目 ｜ RM ${money(treatmentPick?[...selected].reduce((n,[id,q])=>n+(Number(menu.find(x=>String(x.id)===id)?.price)||0)*q,0):total())}</button></footer>`;
  };
  let holdSearch='',holdEditing=false;
  const chooseDiscountAmount=()=>{
@@ -45342,33 +45345,46 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
      const grid=modal.querySelector('.nd-sale-products');
      if(grid){
       const groups=new Map(),ungrouped=[];
-      const titleOf=(name,minutes)=>String(name||'').replace(/(?:^|[\s(（\-–])(?:30|45|60|75|90|120|150|180)\s*(?:min(?:ute)?s?|分钟|分鐘|分)(?=$|[\s)）\-–])/ig,' ').replace(/(?:^|[\s(（\-–])(?:1|1\.5|2|2\.5|3)\s*(?:h(?:ou)?rs?|小时|小時)(?=$|[\s)）\-–])/ig,' ').replace(/\s+/g,' ').replace(/^[\s\-–()（）]+|[\s\-–()（）]+$/g,'').trim()||String(name||'');
+      const titleOf=name=>String(name||'').replace(/(?:30|45|60|75|90|120|150|180)\s*(?:min(?:ute)?s?|分钟|分鐘|分)/ig,' ').replace(/(?:1|1\.5|2|2\.5|3)\s*(?:h(?:ou)?rs?|小时|小時)/ig,' ').replace(/\s+/g,' ').replace(/^[\s\-–()（）]+|[\s\-–()（）]+$/g,'').trim()||String(name||'');
       for(const button of [...grid.querySelectorAll(':scope > .nd-sale-product[data-sale-add]')]){
        const x=menu.find(row=>String(row.id)===button.dataset.saleAdd),duration=Number(x?.duration)||Number(String(x?.name||'').match(/(30|45|60|75|90|120|150|180)\s*(?:min|分钟|分鐘)/i)?.[1]||0);
-       if(!x||x.type!=='service'||!duration){ungrouped.push(button);continue;}
-       const title=titleOf(x.name,duration),key=String(x.section||'')+'|'+String(x.folder||'')+'|'+title.toLowerCase();
+       if(!x||x.type!=='service'){ungrouped.push(button);continue;}
+       const title=titleOf(x.name),key=String(x.section||'')+'|'+title.toLowerCase();
        if(!groups.has(key))groups.set(key,{title,variants:[]});groups.get(key).variants.push({button,x,duration});
       }
       if(groups.size){grid.replaceChildren();for(const g of groups.values()){
        const panel=document.createElement('section');panel.className='nd-sale-time-series';const heading=document.createElement('h4');heading.textContent=g.title;panel.append(heading);
        const choices=document.createElement('div');choices.className='nd-sale-time-choices';
        g.variants.sort((a,b)=>a.duration-b.duration).forEach(({button,x,duration})=>{
-        button.classList.add('nd-sale-time-choice');const info=button.querySelector('.nd-sale-product-info');if(info)info.innerHTML='<strong>'+duration+'<span> MIN</span></strong><small>RM '+money(x.price)+'</small>';
+        button.classList.add('nd-sale-time-choice');const info=button.querySelector('.nd-sale-product-info');if(info)info.innerHTML='<strong>'+(duration?duration+'<span> MIN</span>':'选择')+'</strong><small>RM '+money(x.price)+'</small>';
         button.querySelector('.nd-sale-drag-handle')?.remove();choices.append(button);
        });panel.append(choices);grid.append(panel);
       }ungrouped.forEach(button=>grid.append(button));}
      }
     }
-    if(cat==='product'){
+    if(!['service','wellness','promotion','member'].includes(cat)){
      const grid=modal.querySelector('.nd-sale-products');
      if(grid){const groups=new Map(),other=[];
       for(const button of [...grid.querySelectorAll(':scope > .nd-sale-product[data-sale-add]')]){
        const x=menu.find(row=>String(row.id)===button.dataset.saleAdd);
-       if(!x||x.type!=='product'){other.push(button);continue;}
-       const section=String(x.section||'其他产品').trim()||'其他产品',folder=String(x.folder||'').trim();const label=folder&&folder!==section?folder:section;
+       if(!x){other.push(button);continue;}
+       const section=String(x.section||'').trim(),folder=String(x.folder||'').trim();
+       const topup=Number(x.price||0)>0&&x.type==='recharge';
+       const label=topup?'CREDIT · RM '+money(x.price):cat==='custom'?(x.type==='member_card'?'会员卡':x.type==='recharge'?'CREDIT · 自定义':x.type==='product'?'产品':'VOUCHER'):cat==='product'?(folder&&folder!==section?folder:section||'其他产品'):folder||section||'其他';
        if(!groups.has(label))groups.set(label,[]);groups.get(label).push(button);
       }
-      if(groups.size){grid.replaceChildren();for(const [label,buttons] of groups){const panel=document.createElement('section');panel.className='nd-sale-time-series nd-product-series';const heading=document.createElement('h4');heading.textContent=label;panel.append(heading);const row=document.createElement('div');row.className='nd-product-series-row';for(const button of buttons){button.classList.add('nd-product-series-item');button.querySelector('.nd-sale-drag-handle')?.remove();row.append(button);}panel.append(row);grid.append(panel);}other.forEach(button=>grid.append(button));}
+      if(groups.size){grid.replaceChildren();const groupOrder=[...groups].sort(([a],[b])=>{const av=Number(a.match(/^CREDIT · RM ([\d,.]+)/)?.[1].replace(/,/g,'')),bv=Number(b.match(/^CREDIT · RM ([\d,.]+)/)?.[1].replace(/,/g,''));return Number.isFinite(av)&&Number.isFinite(bv)?av-bv:0;});
+       const gift=x=>{if(!x)return null;const amount=Number(x.credits||0)-Number(x.price||0);if(Number.isFinite(amount)&&amount>0)return amount;const token=String(x.name||'').match(/(?:FREE|BONUS|送|赠送|贈送)\s*(?:RM\s*)?([\d,]+(?:\.\d+)?)/i);return token?Number(token[1].replace(/,/g,'')):null;};
+       for(const [label,buttons] of groupOrder){const panel=document.createElement('section');panel.className='nd-sale-time-series nd-product-series';const heading=document.createElement('h4');heading.textContent=label;panel.append(heading);const row=document.createElement('div');row.className='nd-product-series-row';
+        buttons.sort((a,b)=>{const x=menu.find(m=>String(m.id)===a.dataset.saleAdd),y=menu.find(m=>String(m.id)===b.dataset.saleAdd);
+         const variant=p=>{const found=String(p?.name||'').match(/(\d+(?:\.\d+)?)\s*(ML|L|KG|G|PCS|片|支|次|堂|MIN|分钟|分鐘)/i);if(!found)return null;const unit=found[2].toUpperCase(),scale=unit==='L'||unit==='KG'?1000:1;return {unit:unit==='L'?'ML':unit==='KG'?'G':unit,value:Number(found[1])*scale};};
+         const gx=gift(x),gy=gift(y);if(gx!==null&&gy!==null)return gx-gy;const vx=variant(x),vy=variant(y);return vx&&vy&&vx.unit===vy.unit?vx.value-vy.value:0;
+        });
+        for(const button of buttons){const x=menu.find(m=>String(m.id)===button.dataset.saleAdd);button.classList.add('nd-product-series-item');button.querySelector('.nd-sale-drag-handle')?.remove();
+         if(x?.type==='recharge'&&Number(x.price)>0){button.classList.add('nd-credit-bonus-option');const amount=gift(x),info=button.querySelector('.nd-sale-product-info');if(info&&amount!==null)info.innerHTML='<strong>送 RM '+money(amount)+'</strong><small>实付 RM '+money(x.price)+' · 到账 RM '+money(Number(x.price)+amount)+'</small>';}
+         row.append(button);
+        }panel.append(row);grid.append(panel);
+       }other.forEach(button=>grid.append(button));}
      }
     }
     const tabs=modal.querySelector('.nd-sale-type-tabs');
@@ -48056,13 +48072,13 @@ window.ndRenderOrderFlow=function({host,customers=[],services=[],prices=[],branc
    if(grid&&(itemType==='服务'||itemType==='全部')){
     const grouped=new Map(),other=[];
     for(const button of [...grid.querySelectorAll(':scope > .nd-order-product[data-add]')]){
-     const p=products.find(p=>p.id===button.dataset.add);if(!p||p.type!=='服务'||!Number(p.duration)){other.push(button);continue;}
+     const p=products.find(p=>p.id===button.dataset.add);if(!p||p.type!=='服务'){other.push(button);continue;}
      const title=String(p.name).replace(/(?:30|45|60|75|90|120|150|180)\s*(?:min(?:ute)?s?|分钟|分鐘)/ig,'').replace(/\b(?:1|1\.5|2|2\.5|3)\s*(?:h(?:ou)?rs?)\b/ig,'').replace(/\s+/g,' ').trim()||p.name;
      const key=String(p.section||'')+'|'+title.toLowerCase();if(!grouped.has(key))grouped.set(key,{title,items:[]});grouped.get(key).items.push({button,p});
     }
     if(grouped.size){grid.replaceChildren();for(const group of grouped.values()){
      const section=document.createElement('section');section.className='nd-sale-time-series nd-beta-time-series';const title=document.createElement('h4');title.textContent=group.title;section.append(title);
-     const choices=document.createElement('div');choices.className='nd-sale-time-choices';group.items.sort((a,b)=>Number(a.p.duration)-Number(b.p.duration)).forEach(({button,p})=>{button.classList.add('nd-sale-time-choice');const strong=button.querySelector('strong'),small=button.querySelector('small');button.querySelector('i')?.remove();if(strong)strong.textContent=Number(p.duration)+' MIN';if(small)small.textContent=money(p.price);choices.append(button);});
+     const choices=document.createElement('div');choices.className='nd-sale-time-choices';group.items.sort((a,b)=>Number(a.p.duration)-Number(b.p.duration)).forEach(({button,p})=>{button.classList.add('nd-sale-time-choice');const strong=button.querySelector('strong'),small=button.querySelector('small');button.querySelector('i')?.remove();if(strong)strong.textContent=Number(p.duration)?Number(p.duration)+' MIN':'选择';if(small)small.textContent=money(p.price);choices.append(button);});
      section.append(choices);grid.append(section);
     }other.forEach(button=>grid.append(button));}
    }
@@ -48074,6 +48090,14 @@ window.ndRenderOrderFlow=function({host,customers=[],services=[],prices=[],branc
     }
     if(grouped.size){grid.replaceChildren();for(const [label,buttons] of grouped){const panel=document.createElement('section');panel.className='nd-sale-time-series nd-product-series';const heading=document.createElement('h4');heading.textContent=label;panel.append(heading);const row=document.createElement('div');row.className='nd-product-series-row';for(const button of buttons){button.classList.add('nd-product-series-item');button.querySelector('i')?.remove();row.append(button);}panel.append(row);grid.append(panel);}other.forEach(button=>grid.append(button));}
    }
+   if(grid&&(itemType==='自定义'||itemType==='全部')){
+    const grouped=new Map(),other=[];
+    for(const button of [...grid.querySelectorAll(':scope > .nd-order-product[data-add]')]){const p=products.find(p=>p.id===button.dataset.add);if(!p||!['会员卡','充值'].includes(p.type)){other.push(button);continue;}const label=p.type==='充值'?'CREDIT':'会员卡';if(!grouped.has(label))grouped.set(label,[]);grouped.get(label).push(button);}
+    if(grouped.size){grid.replaceChildren();for(const [label,buttons] of grouped){const panel=document.createElement('section');panel.className='nd-sale-time-series nd-product-series';const title=document.createElement('h4');title.textContent=label;panel.append(title);const row=document.createElement('div');row.className='nd-product-series-row';for(const button of buttons){button.classList.add('nd-product-series-item');button.querySelector('i')?.remove();row.append(button);}panel.append(row);grid.append(panel);}other.forEach(button=>grid.append(button));}
+   }
+   // Forward compatibility: any future menu type without dedicated grouping
+   // still uses a title with a horizontally scrollable option row.
+   if(grid){const remaining=[...grid.querySelectorAll(':scope > .nd-order-product[data-add]')];if(remaining.length){const groups=new Map();for(const button of remaining){const p=products.find(p=>p.id===button.dataset.add);const label=String(p?.section||p?.type||'其他项目');if(!groups.has(label))groups.set(label,[]);groups.get(label).push(button);}for(const [label,buttons] of groups){const panel=document.createElement('section');panel.className='nd-sale-time-series nd-product-series';const heading=document.createElement('h4');heading.textContent=label;panel.append(heading);const row=document.createElement('div');row.className='nd-product-series-row';buttons.forEach(button=>{button.classList.add('nd-product-series-item');button.querySelector('i')?.remove();row.append(button);});panel.append(row);grid.append(panel);}}}
   }
   host.querySelectorAll('.nd-order-type-tabs [data-type="押金"]').forEach(button=>button.remove());
   host.querySelectorAll('[data-type="折扣"]').forEach(button=>button.textContent='折扣券');
@@ -51606,4 +51630,43 @@ html body .nd-order-products .nd-product-series-item{flex:0 0 122px!important;wi
 html body .nd-product-series-item strong{font-size:12px!important;line-height:1.3!important;color:#453d4e!important;overflow-wrap:anywhere!important}
 html body .nd-product-series-item small{font-size:11px!important;color:#83729e!important;white-space:normal!important;line-height:1.3!important}
 html body .nd-product-series-item:focus-visible,html body .nd-product-series-item:active{border-color:#8874ac!important;background:#eee8f7!important;outline:none!important}
+</style>
+<style id="nd-order-detail-refresh-20261130">
+/* Main checkout: one soft-gray canvas and compact, separate white item cards. */
+html body #ndProAppointmentSale .nd-sale-stage-cart{background:#f2f2f7!important;color:#38323f!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-sale-cart-scroll{background:transparent!important;padding:10px 12px 16px!important;box-sizing:border-box!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-ref-cart-card{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important;margin:0!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-order-summary>h3{font-size:15px!important;font-weight:750!important;text-align:center!important;color:#3d3547!important;margin:4px 0 12px!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-order-line{background:#fff!important;border:1px solid #e8e3ed!important;border-radius:12px!important;margin:0 0 10px!important;padding:11px!important;box-shadow:none!important;gap:7px!important;min-height:0!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-order-line>.nd-swipe-front{background:#fff!important;border-radius:inherit!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-ref-cart-item{background:transparent!important;border:0!important;padding:0!important;width:100%!important;min-height:0!important;text-align:left!important;box-shadow:none!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-order-line-info strong{font-size:13px!important;font-weight:700!important;color:#39323f!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-order-line-info small{font-size:11px!important;color:#918999!important;margin-top:3px!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-order-price-stack b{font-size:13px!important;font-weight:800!important;color:#826aa6!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-cart-worker-row{border-top:1px solid #f0edf3!important;padding-top:7px!important;margin-top:7px!important;gap:6px!important;font-size:11px!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-order-worker{color:#77707e!important;font-size:11px!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-order-qty button{background:#f2edf8!important;color:#795f9d!important;border:0!important;border-radius:7px!important;min-width:27px!important;min-height:27px!important;padding:2px!important;font-size:13px!important;box-shadow:none!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-order-qty b{font-size:12px!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-order-bottom{background:#fff!important;border-top:1px solid #e7e1eb!important;box-shadow:none!important;padding:11px 12px calc(12px + env(safe-area-inset-bottom,0px))!important;margin:0!important;gap:6px!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-order-bottom>div{font-size:12px!important;color:#7b7481!important;padding:0!important;margin:0!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-order-bottom>div b{color:#3b3442!important;font-size:12px!important}
+html body #ndProAppointmentSale .nd-sale-stage-cart .nd-order-bottom button[data-sale-payment]{min-height:43px!important;border:0!important;border-radius:10px!important;margin-top:5px!important;background:#8874ac!important;color:#fff!important;font-size:13px!important;font-weight:750!important;box-shadow:none!important}
+/* Beta's standalone order-details uses the matching style. */
+html body #ndProBetaPage .nd-order-flow[data-order-stage="detail"]{background:#f2f2f7!important}
+html body #ndProBetaPage .nd-order-flow[data-order-stage="detail"] .nd-order-detail{background:transparent!important;padding:10px 12px 78px!important;border:0!important;border-radius:0!important;box-shadow:none!important}
+html body #ndProBetaPage .nd-order-flow[data-order-stage="detail"] .nd-order-detail>div:first-child{font-size:15px!important;font-weight:750!important;text-align:center!important;color:#3f3748!important;margin:3px 0 10px!important}
+html body #ndProBetaPage .nd-order-flow[data-order-stage="detail"] .nd-order-line{background:#fff!important;border:1px solid #e8e3ed!important;border-radius:12px!important;margin:0 0 9px!important;padding:12px!important;gap:8px!important;box-shadow:none!important}
+html body #ndProBetaPage .nd-order-flow[data-order-stage="detail"] .nd-order-line strong{font-size:13px!important;color:#3f3846!important;font-weight:700!important}
+html body #ndProBetaPage .nd-order-flow[data-order-stage="detail"] .nd-order-line small{font-size:11px!important;color:#8f8796!important;margin-top:4px!important}
+html body #ndProBetaPage .nd-order-flow[data-order-stage="detail"] .nd-order-qty button{border:0!important;background:#f8eeee!important;color:#ba6666!important;border-radius:8px!important;padding:7px 9px!important;font-size:11px!important}
+html body #ndProBetaPage .nd-order-flow[data-order-stage="detail"] .nd-order-summary{background:#fff!important;border:1px solid #e9e3ef!important;border-radius:12px!important;padding:12px!important;margin-top:10px!important}
+html body #ndProBetaPage .nd-order-flow[data-order-stage="detail"] .nd-order-summary>div{font-size:12px!important;color:#645b6a!important;margin:7px 0!important}
+html body #ndProBetaPage .nd-order-flow[data-order-stage="detail"] .nd-order-summary strong{font-size:12px!important;color:#38313f!important}
+html body #ndProBetaPage .nd-order-flow[data-order-stage="detail"] .nd-order-summary button[data-go="payment"]{background:#8874ac!important;color:white!important;border:0!important;border-radius:10px!important;min-height:43px!important;font-size:13px!important;margin-top:11px!important;box-shadow:none!important}
+</style>
+<style id="nd-credit-same-principal-bonus-row-20261130">
+html body .nd-sale-products .nd-product-series-row>.nd-credit-bonus-option{flex:0 0 150px!important;width:150px!important;min-width:150px!important;max-width:150px!important;min-height:88px!important}
+html body .nd-credit-bonus-option .nd-sale-product-info{display:flex!important;flex-direction:column!important;gap:7px!important}
+html body .nd-credit-bonus-option .nd-sale-product-info strong{font-size:13px!important;color:#79639b!important}
+html body .nd-credit-bonus-option .nd-sale-product-info small{font-size:10px!important;color:#857b8c!important;line-height:1.4!important;white-space:normal!important}
 </style>
