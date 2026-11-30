@@ -39597,7 +39597,7 @@ function mount(){const m=$('unifiedCashHistoryModal'),tabs=m?.querySelector('.nd
  $('ndaMonth').value=today().slice(0,7);
  $('ndaPeriod').onchange=()=>{$('ndaMonthLabel').hidden=$('ndaPeriod').value!=='month';void reload();};
  for(const id of ['ndaMonth','ndaBranch','ndaStatus'])$(id).onchange=()=>void reload();
- $('ndaRefresh').onclick=()=>void reload();$('ndaLoadMore').onclick=()=>void fetchPage();$('ndaItems').onclick=e=>{const b=e.target.closest('button[data-nda-receipt],button[data-nda-verify]');if(!b)return;const r=items.find(x=>String(x.id)===String(b.dataset.ndaReceipt||b.dataset.ndaVerify));if(!r)return;if(b.dataset.ndaReceipt)void openReceipt(r);else void verify(r,b.dataset.ndaStatus).catch(e=>alert('Verification failed: '+(e?.message||e)));};
+ $('ndaRefresh').onclick=()=>void reload();$('ndaLoadMore').onclick=()=>void fetchPage();$('ndaItems').onclick=e=>{const b=e.target.closest('button[data-nda-receipt],button[data-nda-verify],button[data-nda-approve]');if(!b||b.disabled)return;const r=items.find(x=>String(x.id)===String(b.dataset.ndaReceipt||b.dataset.ndaVerify||b.dataset.ndaApprove));if(!r)return;b.disabled=true;const action=b.dataset.ndaReceipt?openReceipt(r):b.dataset.ndaApprove?approveVerified(r):verify(r,b.dataset.ndaStatus);void Promise.resolve(action).catch(e=>alert('Cash Expense action failed: '+(e?.message||e))).finally(()=>{b.disabled=false;});};
  }
  return true;
 }
@@ -39616,7 +39616,7 @@ function filters(q){const branch=$('ndaBranch').value,status=$('ndaStatus').valu
  if(period==='month'){const m=$('ndaMonth').value;if(!/^\d{4}-\d{2}$/.test(m))throw Error('Select a valid month.');const [y,mo]=m.split('-').map(Number);const next=new Date(Date.UTC(y,mo,1)).toISOString().slice(0,10);q=q.gte('expense_date',m+'-01').lt('expense_date',next);}return q;}
 function card(r){const status=String(r.receipt_verification||'pending').toLowerCase(),has=!!r.receipt_path;
  const text=!has?'No receipt':status==='correct'?'✓ Correct':status==='error'?'✕ Error':'Unverified';const cls=status==='correct'?'nda-correct':status==='error'?'nda-error':'nda-wait';
- return `<article class="nda-card"><div class="nda-top"><strong>${esc(r.expense_reason||'Cash Expense')}</strong><strong>${money(r.status==='approved'?(r.review_amount??r.amount):r.amount)}</strong></div><div class="nda-meta">${esc(r.branch)} · ${esc(r.expense_date)} · ${esc(r.status||'pending')}</div><div class="nda-meta">Submitted ${money(r.amount)}${r.review_amount!=null?' · Reviewed '+money(r.review_amount):''}</div><div class="${cls}">Receipt: ${esc(text)}</div><div class="nda-actions">${has?`<button type="button" class="btn" data-nda-receipt="${esc(r.id)}">View Receipt · Verify Amount</button>`:''}${umo&&has&&verifySchema?`<button type="button" class="btn" data-nda-verify="${esc(r.id)}" data-nda-status="correct">Correct</button><button type="button" class="btn" data-nda-verify="${esc(r.id)}" data-nda-status="error">Error</button>`:''}</div></article>`;}
+ return `<article class="nda-card"><div class="nda-top"><strong>${esc(r.expense_reason||'Cash Expense')}</strong><strong>${money(r.status==='approved'?(r.review_amount??r.amount):r.amount)}</strong></div><div class="nda-meta">${esc(r.branch)} · ${esc(r.expense_date)} · ${esc(r.status||'pending')}</div><div class="nda-meta">Submitted ${money(r.amount)}${r.review_amount!=null?' · Reviewed '+money(r.review_amount):''}</div><div class="${cls}">Receipt: ${esc(text)}</div><div class="nda-actions">${has?`<button type="button" class="btn" data-nda-receipt="${esc(r.id)}">View Receipt · Verify Amount</button>`:''}${umo&&has&&verifySchema?`<button type="button" class="btn" data-nda-verify="${esc(r.id)}" data-nda-status="correct">Correct</button><button type="button" class="btn" data-nda-verify="${esc(r.id)}" data-nda-status="error">Error</button>`:''}${umo&&has&&status==='correct'&&String(r.status).toLowerCase()==='pending'?`<button type="button" class="btn" data-nda-approve="${esc(r.id)}">Move to Approved</button>`:''}</div></article>`;}
 function draw(){const el=$('ndaItems');if(!el)return;el.innerHTML=items.map(card).join('')||'<p>No Cash Expense records for these filters.</p>';
  const unverified=items.filter(r=>r.receipt_path&&!['correct','error'].includes(String(r.receipt_verification||'pending').toLowerCase())).length;
  $('ndaSummary').textContent=`${items.length} loaded · ${unverified} receipt(s) awaiting verification in loaded records${!verifySchema?' · Verification SQL/column missing':''}`;
@@ -39639,11 +39639,32 @@ async function openReceipt(r){try{const url=await receiptUrl(r);if(typeof window
  if(umo&&verifySchema)opts.verify=async v=>{await verify(r,v==='accepted'?'correct':'error',true);return true;};
  window.ndReceiptPreview(url,opts);
  }else window.open(url,'_blank','noopener,noreferrer');}catch(e){alert('Unable to view receipt: '+(e?.message||e));}}
+async function approveVerified(r,skipConfirm=false){
+ const c=await auth();if(!umo)throw Error('Only UMO may approve Cash Expenses.');
+ const read=await c.from('nd_cash_expense_requests').select('id,status,receipt_verification,amount').eq('id',r.id).single();
+ if(read.error)throw read.error;
+ const latest=read.data;
+ if(latest.status==='approved')return;
+ if(latest.status!=='pending'||latest.receipt_verification!=='correct')throw Error('Only pending expenses with a Correct receipt can be approved.');
+ const amount=Number(latest.amount);
+ if(!Number.isFinite(amount)||amount<=0)throw Error('Invalid expense amount.');
+ if(!skipConfirm&&!confirm(`Move this verified expense (${money(amount)}) to Approved? No second cash debit will be requested.`))return;
+ const result=await c.rpc('nd_cash_expense_review',{p_id:r.id,p_action:'approved',p_verified_amount:amount});
+ if(result.error)throw result.error;
+ window.dispatchEvent(new Event('nd-cash-expense-reviewed'));
+ if($('ndAllExpensePanel')?.style.display==='block')await reload();
+}
 async function verify(r,status,fromPreview=false){if(!umo||!['correct','error'].includes(status))throw Error('Only UMO may verify Cash Expense receipts.');
  if(!r.receipt_path)throw Error('No receipt is attached.');if(!verifySchema)throw Error('Receipt verification SQL setup is missing.');
  if(!fromPreview&&!confirm(`Verify ${money(r.status==='approved'?(r.review_amount??r.amount):r.amount)} as ${status.toUpperCase()}?`))return;
  const c=await auth();if(!umo)throw Error('Only UMO may verify receipts.');const result=await c.rpc('nd_cash_expense_receipt_verify',{p_id:r.id,p_status:status});if(result.error){if(fromPreview)throw result.error;alert('Verification failed: '+result.error.message);return;}
- window.dispatchEvent(new Event('nd-cash-expense-reviewed'));if($('ndAllExpensePanel')?.style.display==='block')await reload();
+ if(status==='correct'&&String(r.status||'').toLowerCase()==='pending'){
+   try{await approveVerified(r,true);}catch(error){
+     window.dispatchEvent(new Event('nd-cash-expense-reviewed'));
+     if($('ndAllExpensePanel')?.style.display==='block')await reload();
+     throw Error('Receipt marked Correct, but approval was not completed: '+(error?.message||error)+'. Use Move to Approved after resolving the issue.');
+   }
+ }else{window.dispatchEvent(new Event('nd-cash-expense-reviewed'));if($('ndAllExpensePanel')?.style.display==='block')await reload();}
  reminderRows=reminderRows.filter(x=>String(x.id)!==String(r.id));drawReminder();}
 function reminder(){let d=$('ndaUmoReminder');if(d)return d;d=document.createElement('dialog');d.id='ndaUmoReminder';d.innerHTML='<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><h3 style="margin:0">UMO · Cash Expense Receipt Verification</h3><button type="button" data-close>Close</button></div><p data-msg role="status"></p><div data-list></div><button type="button" data-history>View All Expenses</button>';document.body.append(d);
  d.querySelector('[data-close]').onclick=()=>d.close();d.querySelector('[data-history]').onclick=()=>{d.close();window.ndOpenUnifiedCashHistory('expenseAll');};d.querySelector('[data-list]').onclick=e=>{const b=e.target.closest('[data-remind-receipt]');if(!b)return;const r=reminderRows.find(x=>String(x.id)===b.dataset.remindReceipt);if(r)void openReceipt(r);};return d;}
