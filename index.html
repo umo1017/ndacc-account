@@ -44111,7 +44111,7 @@ let ndOpenGuestServicePicker=null;
    <div class="nd-service-results"></div><footer><button type="button" data-save>保存</button></footer>
   </section>`;
   document.body.appendChild(sheet);
-  let category='PROMOTION',subcategory='全部',minutes='全部',search='',tagMode=false,chosen='',quantity=1,memberMode=false,hasMemberCard=false,onlyPlaceholder=false;
+  let category='PROMOTION',subcategory='全部',minutes='全部',search='',tagMode=false,chosen='',quantity=1,memberMode=false,hasMemberCard=false,onlyPlaceholder=false,canceledByTap=false;
   const resultHost=sheet.querySelector('.nd-service-results');
   const catHost=sheet.querySelector('.nd-service-categories');
   const subHost=document.createElement('nav');subHost.className='nd-service-subcategories';subHost.setAttribute('aria-label','护理子分类');catHost.after(subHost);
@@ -44150,22 +44150,23 @@ let ndOpenGuestServicePicker=null;
   };
   function updateLaunch(){const text=select.selectedOptions[0]?.textContent||'';launch.querySelector('.nd-service-launch-current').textContent=select.value?text:'请选择护理';}
   function draw(){
-   // Only two public tabs; member-exclusive care remains behind the top-right member-card icon.
+   // Six public parent categories; member-exclusive care remains behind the card icon.
    const all=entries().filter(x=>(memberMode?hasMemberCard&&isMemberService(x):!isMemberService(x)));
    const isPromo=x=>mainCategory(x)==='PROMOTION'||/\bPROMO(?:TION)?\b|优惠|促销/i.test([x.name,x.folder,x.originalCategory].join(' '));
-   if(category!=='PROMOTION'&&category!=='SERVICE')category='PROMOTION';
+   if(!['PROMOTION','SERVICE','BEAUTY','ADDON','BATH','PRIVATE'].includes(category))category='PROMOTION';
    catHost.replaceChildren();catHost.hidden=memberMode;subHost.replaceChildren();subHost.hidden=true;durationHost.replaceChildren();durationHost.hidden=false;
-   if(!memberMode){const shortcut=document.createElement('button');shortcut.type='button';shortcut.className='nd-booking-unselected-shortcut'+(onlyPlaceholder?' active':'');shortcut.innerHTML='<span aria-hidden="true">◷</span> 未选护理';shortcut.title='未选护理 · 30 / 60 / 90 / 120 MIN';shortcut.setAttribute('aria-pressed',String(onlyPlaceholder));shortcut.onclick=()=>{onlyPlaceholder=!onlyPlaceholder;category='SERVICE';minutes='全部';draw();resultHost.scrollTop=0;};catHost.append(shortcut);}
-   if(!memberMode)for(const [key,label] of [['PROMOTION','优惠'],['SERVICE','服务']]){const button=document.createElement('button');button.type='button';button.textContent=label;button.className=category===key&&!onlyPlaceholder?'active':'';button.setAttribute('aria-pressed',String(category===key&&!onlyPlaceholder));button.onclick=()=>{onlyPlaceholder=false;category=key;minutes='全部';draw();resultHost.scrollTop=0;};catHost.append(button);}
-   const selected=all.filter(x=>memberMode||(onlyPlaceholder?x.bookingPlaceholder:(category==='PROMOTION'?isPromo(x):!isPromo(x)&&!x.bookingPlaceholder)));
+   if(!memberMode){const shortcut=document.createElement('button');shortcut.type='button';shortcut.className='nd-booking-unselected-shortcut'+(onlyPlaceholder?' active':'');shortcut.innerHTML='<span aria-hidden="true">◷</span>';shortcut.title='未选护理 · 30 / 60 / 90 / 120 MIN';shortcut.setAttribute('aria-label','未选护理');shortcut.setAttribute('aria-pressed',String(onlyPlaceholder));shortcut.onclick=()=>{onlyPlaceholder=!onlyPlaceholder;category='SERVICE';minutes='全部';draw();resultHost.scrollTop=0;};catHost.append(shortcut);}
+   if(!memberMode)for(const [key,label] of [['PROMOTION','优惠'],['SERVICE','服务'],['BEAUTY','美容'],['ADDON','ADD ON'],['BATH','泡澡'],['PRIVATE','私人护理']]){const button=document.createElement('button');button.type='button';button.textContent=label;button.className=category===key&&!onlyPlaceholder?'active':'';button.setAttribute('aria-pressed',String(category===key&&!onlyPlaceholder));button.onclick=()=>{onlyPlaceholder=false;category=key;minutes='全部';draw();resultHost.scrollTop=0;};catHost.append(button);}
+   const serviceParent=x=>{const source=[x.category,x.folder,x.originalCategory,x.originalSection,x.tags].join(' ');if(/私人护理|私人項目|私人项目|private\s*(?:care|treatment|service)/i.test(source))return 'PRIVATE';if(/泡澡|浴缸|jacuzzi|jaguzzi|bath\b/i.test(source))return 'BATH';if(/add[\s_-]*on|添加|加购|加購|附加护理|附加護理/i.test(source)||/修脚|修腳/i.test(x.name))return 'ADDON';if(mainCategory(x)==='美容护理')return 'BEAUTY';return 'SERVICE';};
+   const selected=all.filter(x=>memberMode||(onlyPlaceholder?x.bookingPlaceholder:(category==='PROMOTION'?isPromo(x):!isPromo(x)&&!x.bookingPlaceholder&&serviceParent(x)===category)));
    const availableMinutes=[...new Set(selected.map(x=>x.duration).filter(x=>x>0))].sort((a,b)=>onlyPlaceholder?a-b:b-a);
    if(minutes!=='全部'&&!availableMinutes.includes(Number(minutes)))minutes='全部';
-   for(const m of ['全部',...availableMinutes]){const button=document.createElement('button');button.type='button';button.textContent=m==='全部'?'母分类 / 全部':m+' 分钟';button.className=String(minutes)===String(m)?'active':'';button.setAttribute('aria-pressed',String(minutes)===String(m));button.onclick=()=>{minutes=m;draw();resultHost.scrollTop=0;};durationHost.append(button);}
+   for(const m of ['全部',...availableMinutes]){const button=document.createElement('button');button.type='button';button.textContent=m==='全部'?'全部':m+' 分钟';button.className=String(minutes)===String(m)?'active':'';button.setAttribute('aria-pressed',String(minutes)===String(m));button.onclick=()=>{minutes=m;draw();resultHost.scrollTop=0;};durationHost.append(button);}
    const shown=selected.filter(x=>(minutes==='全部'||x.duration===Number(minutes))&&(!search||[x.name,x.folder].join(' ').toLowerCase().includes(search.toLowerCase())));
    resultHost.replaceChildren();if(!shown.length){const p=document.createElement('p');p.className='nd-service-empty';p.textContent='暂无护理项目';resultHost.append(p);return;}
-   const grid=document.createElement('div');grid.className='nd-booking-flat-grid';const frag=document.createDocumentFragment();
+   const grid=document.createElement('div');grid.className='nd-booking-flat-grid'+(shown.length===1?' nd-booking-single-card':'');const frag=document.createDocumentFragment();
    const displayName=name=>{const raw=String(name||'').replace(/\(?PROMO(?:TION)?\)?/gi,'').replace(/\b(?:15|20|30|45|60|75|90|120|150|180)\s*MIN\b/gi,'').replace(/^[\s|｜()（）\-–]+|[\s|｜()（）\-–]+$/g,'').trim();const zh=(raw.match(/[\u3400-\u9fff]+/g)||[]).join(' ').trim();return raw.length>35&&zh?zh:raw||name;};
-   const taps=readPickerTaps();shown.sort((a,b)=>onlyPlaceholder?a.duration-b.duration:(Number(taps[b.name])||0)-(Number(taps[a.name])||0)||b.duration-a.duration).forEach(item=>{const button=document.createElement('button');button.type='button';button.className='nd-booking-flat-card'+(chosen===item.name?' selected':'');const price=item.price==null?'RM —':'RM '+item.price.toFixed(2);const promo=isPromo(item);button.innerHTML='<strong class="nd-booking-flat-name">'+(promo?'<span class="nd-booking-promo-prefix">PROMO</span>':'')+escPicker(displayName(item.name))+'</strong><span class="nd-booking-flat-minute">'+escPicker(item.duration>0?item.duration+' MIN':'— MIN')+'</span><b class="nd-booking-flat-price">'+escPicker(price)+'</b>';button.title=item.name;button.setAttribute('aria-label',item.name+' '+price);button.onclick=()=>{chosen=item.name;quantity=1;countPickerTap(item.name);resultHost.querySelectorAll('.nd-booking-flat-card.selected').forEach(x=>x.classList.remove('selected'));button.classList.add('selected');};frag.append(button);});grid.append(frag);resultHost.append(grid);
+   const taps=readPickerTaps();shown.sort((a,b)=>onlyPlaceholder?a.duration-b.duration:(Number(taps[b.name])||0)-(Number(taps[a.name])||0)||b.duration-a.duration).forEach(item=>{const button=document.createElement('button');button.type='button';button.className='nd-booking-flat-card'+(chosen===item.name?' selected':'');const price=item.price==null?'RM —':'RM '+item.price.toFixed(2);const promo=isPromo(item);button.innerHTML='<strong class="nd-booking-flat-name">'+(promo?'<span class="nd-booking-promo-prefix">PROMO</span>':'')+escPicker(displayName(item.name))+'</strong><span class="nd-booking-flat-minute">'+escPicker(item.duration>0?item.duration+' MIN':'— MIN')+'</span><b class="nd-booking-flat-price">'+escPicker(price)+'</b>';button.title=item.name;button.setAttribute('aria-label',item.name+' '+price);button.setAttribute('aria-pressed',String(chosen===item.name));button.onclick=()=>{if(chosen===item.name){chosen='';canceledByTap=true;button.classList.remove('selected');button.setAttribute('aria-pressed','false');return;}chosen=item.name;canceledByTap=false;quantity=1;countPickerTap(item.name);resultHost.querySelectorAll('.nd-booking-flat-card.selected').forEach(x=>{x.classList.remove('selected');x.setAttribute('aria-pressed','false')});button.classList.add('selected');button.setAttribute('aria-pressed','true');};frag.append(button);});grid.append(frag);resultHost.append(grid);
   }
   function close(){sheet.querySelector('.nd-picker-benefits')?.remove();++servicePickerSerial;sheet.hidden=true;document.body.classList.remove('nd-service-picker-open');chosen='';}
   new MutationObserver(()=>{if(!pickerContext&&el('ndProBookingModal').hidden&&!sheet.hidden)close()}).observe(el('ndProBookingModal'),{attributes:true,attributeFilter:['hidden']});
@@ -44192,7 +44193,7 @@ let ndOpenGuestServicePicker=null;
   ndOpenGuestServicePicker=(target=select,context=null)=>{
    pickerTarget=target;pickerContext=context;
    const serial=++servicePickerSerial;
-   chosen=target.value||'';quantity=1;category='PROMOTION';subcategory='全部';minutes='全部';tagMode=false;memberMode=false;onlyPlaceholder=false;hasMemberCard=false;memberButton.disabled=true;memberButton.classList.remove('active');sheet.querySelector('.nd-service-picker-header>strong').textContent='选择服务';search='';searchInput.value='';searchWrap.hidden=true;
+   chosen=target.value||'';canceledByTap=false;quantity=1;category='PROMOTION';subcategory='全部';minutes='全部';tagMode=false;memberMode=false;onlyPlaceholder=false;hasMemberCard=false;memberButton.disabled=true;memberButton.classList.remove('active');sheet.querySelector('.nd-service-picker-header>strong').textContent='选择服务';search='';searchInput.value='';searchWrap.hidden=true;
    sheet.querySelector('[data-tag]').classList.remove('active');sheet.hidden=false;document.body.classList.add('nd-service-picker-open');
    // Show the existing catalog immediately; network refresh must not make a tap look inert.
    draw();
@@ -44225,7 +44226,7 @@ let ndOpenGuestServicePicker=null;
  };
   sheet.querySelector('[data-search]').onclick=()=>{searchWrap.hidden=!searchWrap.hidden;if(!searchWrap.hidden)searchInput.focus();else {search='';searchInput.value='';draw()}};
   searchInput.oninput=()=>{search=searchInput.value.trim();draw()};
-  sheet.querySelector('[data-save]').onclick=()=>{if(quantity>1){stat('当前预约后台仅支持单项单次护理，请分开预约。',true);alert('当前预约仅支持单项单次护理，请分开预约。');return;}if(chosen){let option=Array.from(pickerTarget.options).find(o=>o.value===chosen);const placeholder=chosen.match(/^未选护理 (30|60|90|120) MIN$/);if(!option&&placeholder){option=new Option(chosen,chosen);option.dataset.duration=placeholder[1];option.dataset.bookingPlaceholder='true';pickerTarget.add(option);}if(option){pickerTarget.value=chosen;pickerTarget.dispatchEvent(new Event('change',{bubbles:true}));updateLaunch();}else{stat('请选择已启用的护理服务。',true);return;}}close()};
+  sheet.querySelector('[data-save]').onclick=()=>{if(quantity>1){stat('当前预约后台仅支持单项单次护理，请分开预约。',true);alert('当前预约仅支持单项单次护理，请分开预约。');return;}if(chosen){let option=Array.from(pickerTarget.options).find(o=>o.value===chosen);const placeholder=chosen.match(/^未选护理 (30|60|90|120) MIN$/);if(!option&&placeholder){option=new Option(chosen,chosen);option.dataset.duration=placeholder[1];option.dataset.bookingPlaceholder='true';pickerTarget.add(option);}if(option){pickerTarget.value=chosen;pickerTarget.dispatchEvent(new Event('change',{bubbles:true}));updateLaunch();}else{stat('请选择已启用的护理服务。',true);return;}}else if(canceledByTap){pickerTarget.value='';pickerTarget.dispatchEvent(new Event('change',{bubbles:true}));updateLaunch();}close()};
   select.addEventListener('change',updateLaunch);updateLaunch();
  }
 }
@@ -52751,9 +52752,33 @@ html body .nd-service-picker .nd-booking-promo-prefix{display:inline-block!impor
 html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-name{display:block!important;width:100%!important;overflow-wrap:anywhere!important;line-height:1.4!important;text-align:center!important}
 </style>
 <style id="nd-beta-neutral-bottom-v39">
+html body .nd-service-picker .nd-booking-duration-section{display:block!important;width:100%!important;margin:0 0 14px!important;padding:0!important;background:transparent!important;border:0!important;box-shadow:none!important}
+html body .nd-service-picker .nd-booking-duration-heading{display:block!important;margin:0 0 8px!important;padding:2px 1px!important;color:#70627f!important;font-size:12px!important;font-weight:750!important;line-height:1.5!important;text-align:left!important}
+html body .nd-service-picker .nd-booking-duration-section>.nd-booking-flat-grid{padding:0!important;margin:0!important}
+html body .nd-service-picker .nd-service-categories .nd-booking-unselected-shortcut{width:35px!important;min-width:35px!important;max-width:35px!important;padding:5px!important;justify-content:center!important;font-size:19px!important}
+html body .nd-service-picker .nd-booking-flat-card[title^="未选护理 "] .nd-booking-flat-price{display:none!important}
+/* Compact service cards; one item gets one column, larger sets use two. */
+html body .nd-service-picker .nd-booking-flat-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;align-items:stretch!important}
+html body .nd-service-picker .nd-booking-flat-grid.nd-booking-single-card{grid-template-columns:minmax(0,1fr)!important}
+html body .nd-service-picker .nd-booking-flat-card{min-height:100px!important;height:auto!important;padding:10px 9px!important;gap:6px!important;justify-content:center!important;align-items:center!important;box-shadow:none!important}
+html body .nd-service-picker .nd-booking-flat-card.selected{padding:9px 8px!important}
+html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-name{flex:0 1 auto!important;min-height:0!important;font-size:12px!important;line-height:1.35!important}
+html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-minute{flex:0 0 auto!important;margin-top:4px!important;font-size:12px!important;line-height:1.3!important}
+html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-price{flex:0 0 auto!important;font-size:12px!important;line-height:1.3!important}
+/* Balance title, duration and price in the same central stack. */
+html body .nd-service-picker .nd-booking-flat-card{display:grid!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto auto auto!important;align-content:center!important;justify-items:center!important;align-items:center!important;row-gap:7px!important;min-height:114px!important;height:auto!important;padding:12px 10px!important;overflow:hidden!important}
+html body .nd-service-picker .nd-booking-flat-card.selected{padding:11px 9px!important}
+html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-name{display:block!important;min-height:0!important;max-width:100%!important;margin:0!important;padding:0!important;flex:none!important;text-wrap:balance!important;white-space:normal!important;overflow-wrap:anywhere!important;word-break:normal!important;line-height:1.38!important;text-align:center!important}
+html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-minute,html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-price{display:block!important;margin:0!important;padding:0!important;min-height:0!important;line-height:1.3!important;text-align:center!important}
+html body .nd-service-picker .nd-booking-flat-card[title^="未选护理 "]{grid-template-rows:auto auto!important}
+@media(min-width:680px){html body .nd-service-picker .nd-booking-flat-grid:not(.nd-booking-single-card){grid-template-columns:repeat(3,minmax(0,1fr))!important}}
 html body .nd-service-picker .nd-service-categories{display:flex!important;align-items:center!important;gap:7px!important;min-height:46px!important;padding:6px 12px!important;overflow-x:auto!important;scrollbar-width:none!important;background:#f3f4f6!important}
 html body .nd-service-picker .nd-service-categories .nd-booking-unselected-shortcut{display:inline-flex!important;align-items:center!important;gap:5px!important;flex:0 0 auto!important;min-height:33px!important;padding:6px 9px!important;border-radius:9px!important;border:1px solid #e2dce9!important;background:#fff!important;color:#78669c!important;font-size:12px!important;font-weight:700!important;white-space:nowrap!important}
 html body .nd-service-picker .nd-service-categories .nd-booking-unselected-shortcut.active{color:white!important;background:#8472a7!important;border-color:#8472a7!important}
+/* Match the clock control to the height and visual weight of its neighboring category tabs. */
+html body .nd-service-picker .nd-service-categories>button{height:36px!important;min-height:36px!important;max-height:36px!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;line-height:1!important;box-sizing:border-box!important}
+html body .nd-service-picker .nd-service-categories .nd-booking-unselected-shortcut{width:36px!important;min-width:36px!important;max-width:36px!important;height:36px!important;min-height:36px!important;max-height:36px!important;padding:0!important;border-radius:9px!important}
+html body .nd-service-picker .nd-service-categories .nd-booking-unselected-shortcut>span{display:inline-flex!important;align-items:center!important;justify-content:center!important;width:18px!important;height:18px!important;font-size:18px!important;font-weight:500!important;line-height:18px!important}
 /* Neutral, single-layer safe-area background throughout the beta. */
 html:has(#ndProBetaPage),body:has(#ndProBetaPage){background-color:#f3f4f6!important;background-image:none!important}
 html body :is(#ndProBetaPage,#ndProBookingModal,#ndProAppointmentSale,#ndProRestModal,#ndProProfileOverlay,#ndProMemberHome,#ndMemberLayout,#ndBookingMemberSheet,.nd-service-picker,.nd-booking-detail){background-color:#f3f4f6!important;background-image:none!important}
@@ -52761,5 +52786,88 @@ html body :is(#ndProBetaPage,#ndProBookingModal,#ndProAppointmentSale,#ndProRest
 html body .nd-service-picker .nd-service-picker-sheet>footer{background:#f3f4f6!important;box-shadow:none!important}
 html body #ndProBookingModal #proAppointmentForm .proref-actions{background:transparent!important;box-shadow:none!important}
 html body .nd-booking-detail .nd-booking-detail-sheet>.nd-detail-bottom-bar{background:#f3f4f6!important}
+/* Premium botanical palette for the care picker only: sage, linen, tea charcoal, muted brass. */
+html body .nd-service-picker,html body .nd-service-picker .nd-service-picker-sheet,html body .nd-service-picker .nd-service-results{background:#f5f4ef!important;background-image:none!important;color:#343b35!important}
+html body .nd-service-picker .nd-service-picker-header{background:#fbfaf7!important;border-bottom:1px solid #e4e7df!important;color:#313a33!important}
+html body .nd-service-picker .nd-service-picker-header>strong{color:#313a33!important}
+html body .nd-service-picker .nd-service-picker-header button{color:#607a68!important;border-color:#dce5d9!important;background:#fbfaf7!important}
+html body .nd-service-picker .nd-service-picker-header svg{stroke:#607a68!important}
+html body .nd-service-picker .nd-service-categories,html body .nd-service-picker .nd-service-durations{background:#f5f4ef!important}
+html body .nd-service-picker .nd-service-categories>button,html body .nd-service-picker .nd-service-durations>button{background:#fff!important;color:#56695b!important;border:1px solid #dce3d8!important;box-shadow:none!important}
+html body .nd-service-picker .nd-service-categories .nd-booking-unselected-shortcut{background:#fff!important;color:#56695b!important;border-color:#dce3d8!important}
+html body .nd-service-picker .nd-service-categories>button.active,html body .nd-service-picker .nd-service-durations>button.active,html body .nd-service-picker .nd-service-categories .nd-booking-unselected-shortcut.active{background:#607a68!important;color:#fff!important;border-color:#607a68!important;box-shadow:none!important}
+html body .nd-service-picker .nd-booking-flat-card{background:#fffefb!important;border:1px solid #e1e6dd!important;color:#313a33!important;box-shadow:none!important}
+html body .nd-service-picker .nd-booking-flat-card.selected{background:#edf3ec!important;border:2px solid #607a68!important;color:#294535!important;box-shadow:none!important}
+html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-name{color:#303a34!important}
+html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-minute{color:#607a68!important}
+html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-price{color:#a18455!important}
+html body .nd-service-picker .nd-booking-promo-prefix{background:#efe7d7!important;color:#8a7047!important}
+html body .nd-service-picker .nd-service-search{background:#f5f4ef!important}
+html body .nd-service-picker .nd-service-search input{background:#fff!important;border:1px solid #dce3d8!important;color:#334239!important}
+html body .nd-service-picker .nd-service-picker-sheet>footer{background:#f5f4ef!important;border-top:1px solid #e1e6dd!important}
+html body .nd-service-picker .nd-service-picker-sheet>footer button[data-save]{background:#607a68!important;color:#fff!important;border:0!important;box-shadow:none!important}
+/* V49: refined blue instead of sage green, preserving warm neutral and champagne price. */
+html body .nd-service-picker,html body .nd-service-picker .nd-service-picker-sheet,html body .nd-service-picker .nd-service-results{background:#f5f6f8!important;color:#2d3d4d!important}
+html body .nd-service-picker .nd-service-picker-header{background:#fff!important;border-color:#e1e7ee!important;color:#26394a!important}
+html body .nd-service-picker .nd-service-picker-header>strong{color:#26394a!important}
+html body .nd-service-picker .nd-service-picker-header button{color:#37628d!important;border-color:#d8e4ee!important;background:#fff!important}
+html body .nd-service-picker .nd-service-picker-header svg{stroke:#37628d!important}
+html body .nd-service-picker .nd-service-categories,html body .nd-service-picker .nd-service-durations,html body .nd-service-picker .nd-service-search{background:#f5f6f8!important}
+html body .nd-service-picker .nd-service-categories>button,html body .nd-service-picker .nd-service-durations>button,html body .nd-service-picker .nd-service-categories .nd-booking-unselected-shortcut{background:#fff!important;color:#42627f!important;border-color:#dce5ed!important}
+html body .nd-service-picker .nd-service-categories>button.active,html body .nd-service-picker .nd-service-durations>button.active,html body .nd-service-picker .nd-service-categories .nd-booking-unselected-shortcut.active{background:#426b91!important;color:#fff!important;border-color:#426b91!important}
+html body .nd-service-picker .nd-booking-flat-card{background:#fff!important;border-color:#dfe6ed!important;color:#2e3d4c!important}
+html body .nd-service-picker .nd-booking-flat-card.selected{background:#edf4fb!important;border-color:#426b91!important;color:#294d71!important}
+html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-name{color:#2c3c4e!important}
+html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-minute{color:#527498!important}
+html body .nd-service-picker .nd-service-search input{border-color:#dce5ed!important;color:#2d4255!important}
+html body .nd-service-picker .nd-service-picker-sheet>footer{background:#f5f6f8!important;border-color:#dfe6ed!important}
+html body .nd-service-picker .nd-service-picker-sheet>footer button[data-save]{background:#426b91!important;color:#fff!important}
+/* Final luxury tone: muted midnight blue, pearl white, subtle champagne. */
+html body .nd-service-picker .nd-service-categories>button.active,html body .nd-service-picker .nd-service-durations>button.active,html body .nd-service-picker .nd-service-categories .nd-booking-unselected-shortcut.active{background:#334f68!important;border-color:#334f68!important;color:#fff!important}
+html body .nd-service-picker .nd-booking-flat-card.selected{background:#faf7f0!important;border:2px solid #b49a70!important;color:#293e52!important;box-shadow:0 3px 12px rgba(164,137,92,.12)!important}
+html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-minute{color:#a4895c!important}
+html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-price{color:#a4895c!important}
+html body .nd-service-picker .nd-service-picker-header button{color:#425c73!important}
+html body .nd-service-picker .nd-service-picker-header svg{stroke:#425c73!important}
+html body .nd-service-picker .nd-service-picker-sheet>footer button[data-save]{background:#334f68!important;color:#fff!important}
+/* V52 — cream ivory and mocha brown. Champagne remains the selection accent. */
+html body .nd-service-picker,html body .nd-service-picker .nd-service-picker-sheet,html body .nd-service-picker .nd-service-results{background:#f8f4ee!important;color:#51463e!important}
+html body .nd-service-picker .nd-service-picker-header{background:#fffdfa!important;border-color:#e8dfd3!important;color:#4f4036!important}
+html body .nd-service-picker .nd-service-picker-header>strong{color:#4f4036!important}
+html body .nd-service-picker .nd-service-picker-header button{background:#fffdfa!important;color:#66564c!important;border-color:#e2d6c7!important}
+html body .nd-service-picker .nd-service-picker-header svg{stroke:#66564c!important}
+html body .nd-service-picker .nd-service-categories,html body .nd-service-picker .nd-service-durations,html body .nd-service-picker .nd-service-search{background:#f8f4ee!important}
+html body .nd-service-picker .nd-service-categories>button,html body .nd-service-picker .nd-service-durations>button,html body .nd-service-picker .nd-service-categories .nd-booking-unselected-shortcut{background:#fffdfa!important;color:#66564c!important;border-color:#e0d6ca!important}
+html body .nd-service-picker .nd-service-categories>button.active,html body .nd-service-picker .nd-service-durations>button.active,html body .nd-service-picker .nd-service-categories .nd-booking-unselected-shortcut.active{background:#66564c!important;border-color:#66564c!important;color:#fffdfa!important}
+html body .nd-service-picker .nd-booking-flat-card{background:#fffdfa!important;border-color:#e8e0d6!important;color:#51463e!important}
+html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-name{color:#51463e!important}
+html body .nd-service-picker .nd-booking-flat-card.selected{background:#f8f0e3!important;border:2px solid #b49a70!important;color:#4f4036!important;box-shadow:0 3px 12px rgba(164,137,92,.12)!important}
+html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-minute,html body .nd-service-picker .nd-booking-flat-card .nd-booking-flat-price{color:#a4895c!important}
+html body .nd-service-picker .nd-service-search input{background:#fffdfa!important;border-color:#e0d6ca!important;color:#51463e!important}
+html body .nd-service-picker .nd-service-picker-sheet>footer{background:#f8f4ee!important;border-color:#e8dfd3!important}
+html body .nd-service-picker .nd-service-picker-sheet>footer button[data-save]{background:#66564c!important;color:#fffdfa!important}
+/* V53: white browser/safe-area backdrop across all Beta screens; page canvases remain neutral. */
+html,html:root,html body{background-color:#fff!important;background-image:none!important}
+html body #ndProBetaPage,html body #ndProAppointmentSale,html body #ndProMemberHome,html body #ndProProfileOverlay,html body #ndProBookingModal,html body #ndProRestModal,html body .nd-service-picker,html body .nd-booking-detail,html body .nd-history-overlay,html body .nd-beta-finance-dialog,html body .nd-beta-expense-dialog{background-color:#f4f4f6!important;background-image:none!important}
+html body .nd-service-picker .nd-service-picker-sheet,html body .nd-service-picker .nd-service-results{background-color:#f8f4ee!important}
+/* V54: full-viewport single canvas — no white outer strip or nested page frame. */
+html,html:root,html body{width:100%!important;min-height:100%!important;margin:0!important;padding:0!important;background:#f4f4f6!important;background-image:none!important;overflow-x:clip!important}
+html body :is(#ndProBetaPage,#ndProAppointmentSale,#ndProMemberHome,#ndProProfileOverlay,#ndProBookingModal,#ndProRestModal,#ndStaffCalendarManager,#ndStaffManagementPage,#ndMemberLedger,#ndMemberActivity,#ndBookingMemberSheet,#ndCalendarGearMenu,#ndOtherMenu,.nd-beta-finance-dialog,.nd-beta-expense-dialog,.nd-history-overlay,.nd-service-picker,.nd-benefit-editor-overlay,.nd54-picker,.nd-booking-detail):not([hidden]){width:100%!important;max-width:none!important;min-width:0!important;min-height:100dvh!important;margin:0!important;border-radius:0!important;box-shadow:none!important;box-sizing:border-box!important;background:#f4f4f6!important;background-image:none!important}
+html body #ndProBetaPage.nd-pro-shown:not([hidden]){position:fixed!important;inset:0!important;width:100%!important;height:100dvh!important;max-height:100dvh!important;padding:0!important;border:0!important;overflow-x:hidden!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch!important}
+html body #ndProBetaPage #ndProContent,html body #ndProBetaPage #ndProContent>:is(main,section,article,div):not(.proref-schedule){width:100%!important;max-width:none!important;min-width:0!important;margin-inline:0!important;border-radius:0!important;background:#f4f4f6!important;background-image:none!important;box-shadow:none!important;box-sizing:border-box!important}
+html body #ndProBetaPage :is(.ndm,.ndr,.nd-bstaff,.nd-bform,.nd-management-home,.nd-svc-page,.nd-commercial-page,.nd-prod-page,.pro-import-center,.pro-settings-page,.nd-pro-home){width:100%!important;max-width:none!important;min-height:100dvh!important;margin-inline:0!important;border-radius:0!important;background:#f4f4f6!important;background-image:none!important;box-shadow:none!important;box-sizing:border-box!important}
+html body .nd-service-picker:not([hidden]),html body .nd-service-picker .nd-service-picker-sheet,html body .nd-service-picker .nd-service-results{background:#f8f4ee!important}
+html body .nd-service-picker .nd-booking-flat-card{background:#fffdfa!important}
+/* V55: compact and consistent typography inside the appointment-grid booking tiles. */
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking{font-size:9px!important;line-height:1.18!important;padding:5px 4px!important;gap:3px!important;-webkit-text-size-adjust:100%!important}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking :not(svg):not(svg *){font-size:9px!important;line-height:1.2!important;letter-spacing:0!important;-webkit-text-size-adjust:100%!important}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking>strong{font-size:10px!important;line-height:1.15!important;font-weight:700!important;max-width:100%!important}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking>span:not(.nd-order-state-badge){font-size:9px!important;line-height:1.22!important;font-weight:600!important;max-width:100%!important;overflow:hidden!important;display:-webkit-box!important;-webkit-box-orient:vertical!important;-webkit-line-clamp:3!important;overflow-wrap:anywhere!important}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking>small,html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking .nd-booked-by{font-size:8px!important;line-height:1.2!important;font-weight:500!important;max-width:100%!important;overflow:hidden!important;text-overflow:ellipsis!important}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking .nd-order-state-badge{font-size:10px!important;line-height:1!important}
+/* V56: consistent small staff names and branch labels in the calendar header. */
+html body #ndProBetaPage .proref-calendar-grid button.pro-calhead.pro-employee-head>span{font-size:7px!important;line-height:10px!important;font-weight:650!important;letter-spacing:0!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;overflow-wrap:normal!important;word-break:normal!important;padding:0 11px 0 3px!important;max-width:100%!important}
+html body #ndProBetaPage .proref-calendar-grid button.pro-calhead.pro-employee-head>small{font-size:6px!important;line-height:9px!important;font-weight:450!important;letter-spacing:0!important;white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;max-width:100%!important}
+html body #ndProBetaPage .proref-calendar-grid button.pro-calhead.pro-employee-head .nd-cal-count{font-size:7px!important;line-height:11px!important;min-width:11px!important;height:11px!important;padding:0 2px!important}
 </style>
-<script id="nd-beta-neutral-mobile-chrome-v39">(()=>{const boot=()=>{let meta=document.querySelector('meta[name="theme-color"]');if(!meta){meta=document.createElement('meta');meta.name='theme-color';document.head.append(meta);}const neutral='#f3f4f6';const apply=()=>{if(document.getElementById('ndProBetaPage')){if(meta.getAttribute('content')!==neutral)meta.setAttribute('content',neutral);document.documentElement.style.backgroundColor=neutral;}};new MutationObserver(apply).observe(meta,{attributes:true,attributeFilter:['content']});apply();};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();})();</script>
+<script id="nd-beta-neutral-mobile-chrome-v39">(()=>{const boot=()=>{let meta=document.querySelector('meta[name="theme-color"]');if(!meta){meta=document.createElement('meta');meta.name='theme-color';document.head.append(meta);}const canvas='#f4f4f6';const apply=()=>{if(meta.getAttribute('content')!==canvas)meta.setAttribute('content',canvas);document.documentElement.style.setProperty('background-color',canvas,'important');document.body.style.setProperty('background-color',canvas,'important');};new MutationObserver(apply).observe(meta,{attributes:true,attributeFilter:['content']});apply();};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();})();</script>
