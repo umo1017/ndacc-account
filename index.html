@@ -44066,7 +44066,8 @@ for(let ri=0;ri<slots.length;ri++){
    const bookingDay=Date.parse(booking.starts_at);
    const newCustomer=Number.isFinite(registered)?(Number.isFinite(bookedAt)?bookedAt-registered>=0&&bookedAt-registered<=86400000:Number.isFinite(bookingDay)&&bookingDay-registered>=-86400000&&bookingDay-registered<=86400000):firstBooking;
    const statusLabel=({confirmed:'已确认',pending:'待确认',completed:'已完成',cancelled:'已取消',canceled:'已取消',no_show:'未到场'})[String(booking.status||'').toLowerCase()]||String(booking.status||'');
-   grid+=`<button type="button" class="pro-cell pro-booked proref-booking nd-cal-status-${esc(booking.status)} ${newCustomer?'nd-customer-new':'nd-customer-returning'}" style="grid-column:${col};grid-row:${row}/span ${span}" data-edit="${esc(booking.id)}"><strong>${esc(customer?.full_name||'Customer')}</strong><span>${esc(booking.service_name)}</span><small class="nd-booking-time">${clock12(mins(booking.starts_at))}</small><small class="nd-booking-status">${esc(statusLabel)}</small>${ndBookingBy(ndBookingAttribution(booking.id).name)}</button>`;
+   const calendarNote=String(booking.notes??booking.note??booking.remarks??booking.remark??'').trim();
+   grid+=`<button type="button" class="pro-cell pro-booked proref-booking nd-cal-status-${esc(booking.status)} ${newCustomer?'nd-customer-new':'nd-customer-returning'}" style="grid-column:${col};grid-row:${row}/span ${span}" data-edit="${esc(booking.id)}"><strong>${esc(customer?.full_name||'Customer')}</strong><span>${esc(booking.service_name)}</span>${calendarNote?`<span class="nd-calendar-booking-note">${esc(calendarNote)}</span>`:''}<small class="nd-booking-time">${clock12(mins(booking.starts_at))}</small><small class="nd-booking-status">${esc(statusLabel)}</small>${ndBookingBy(ndBookingAttribution(booking.id).name)}</button>`;
   }else grid+=`<button type="button" class="pro-cell proref-empty ${isAuto?'nd-calendar-auto-slot':roomCols?'':ndSpecialStaffKind(person)?'nd-expanded-special':'nd-gender-'+ndStaffGender(person)} ${resting?'pro-resting pro-resting-'+rest.kind:''}" style="grid-column:${col};grid-row:${row}" data-slot="${t}" ${roomCols?`data-room="${person.id}"`:isAuto?'data-auto="1"':`data-staff="${person.id}"`} aria-label="${isAuto?'AUTO appointment':'Add appointment'} ${t}"></button>`;
  }
 }
@@ -44908,7 +44909,7 @@ let guestCount=1;
  el('proGuestsPlus').onclick=()=>{guestCount=Math.min(20,guestCount+1);updateGuests();ndPaintWorkers();};
 
 const appointmentCard=el('proAppointmentCard'), bookingHome=appointmentCard.parentElement,bookingMount=el('ndProBookingMount');
-function showBooking(){if(!form.elements.appointment_id.value && branch!=='all')form.elements.branch.value=branch;if(guestWorkers().length!==guestCount)updateGuests();const edited=appointments.find(a=>String(a.id)===String(form.elements.appointment_id.value));const notes=form.elements.nd_booking_notes;if(notes&&edited)notes.value=String(edited.notes||'').replace(/(?:\n|^)【指定顾客】\s*$/,'').replace(/^【(?:新顾客|老顾客)】\s*/,'');displayCustomer();ndPaintWorkers();ndUpdateVisualSummary();appointmentCard.hidden=false;bookingMount.appendChild(appointmentCard);el('ndProBookingModal').hidden=false;el('ndProBookingClose').focus();void ndReloadBookingServices();}
+function showBooking(){if(!form.elements.appointment_id.value && branch!=='all')form.elements.branch.value=branch;if(guestWorkers().length!==guestCount)updateGuests();displayCustomer();ndPaintWorkers();ndUpdateVisualSummary();appointmentCard.hidden=false;bookingMount.appendChild(appointmentCard);el('ndProBookingModal').hidden=false;el('ndProBookingClose').focus();void ndReloadBookingServices();}
 function closeBooking(){lookupClose();closeCustomer();el('ndProBookingModal').hidden=true;bookingHome.appendChild(appointmentCard);appointmentCard.hidden=true;el('proQuickCustomer').hidden=true;}
 form.addEventListener('reset',()=>{delete form.elements.service.dataset.ndCareQuantity;delete form.elements.service.dataset.ndCareBaseMinutes;delete form.elements.service.dataset.ndCareItems;});
 function reset(){nd83Selections.clear();delete form.dataset.ndDoor;delete form.dataset.ndCalendarAuto;delete form.dataset.ndSpecial;delete form.dataset.ndBookingSaving;form.reset();if(form.elements.employee)form.elements.employee.required=true;el('ndProBookingModal')?.classList.remove('nd-break-mode');ndDrawBookers(ndLoginEmployeeId?[String(ndLoginEmployeeId)]:[]);guestCount=1;activeGuestService=0;otherGuestServices.clear();mainWorker.value='';updateGuests();selection.hidden=true;details.hidden=false;el('proRefCustomerName').textContent='—';form.elements.appointment_id.value='';form.elements.date.value=date;form.elements.branch.value=branch==='all'?'Eco Botanic':branch;form.elements.customer.disabled=false;el('proAppointmentHeading').textContent=tr('New Appointment','新增预约');el('proAppointmentSave').textContent=tr('Create Appointment','新增预约');el('proAppointmentReset').hidden=true;el('proAppointmentCancel').hidden=true;}
@@ -45843,6 +45844,9 @@ async function openBookingSale(a,group=[a],resumeDraft=false,standaloneKey=null,
     if(['service','wellness','promotion','member'].includes(cat)){
      const grid=modal.querySelector('.nd-sale-products');
      if(grid){
+      // Apply the standalone three-column layout from the actual active menu
+      // category, independently of the visual state of the category tabs.
+      grid.classList.toggle('nd-service-three-col-grid',cat==='service'||cat==='wellness');
       const groups=new Map(),ungrouped=[];
       const titleOf=name=>String(name||'').replace(/(?:30|45|60|75|90|120|150|180)\s*(?:min(?:ute)?s?|分钟|分鐘|分)/ig,' ').replace(/(?:1|1\.5|2|2\.5|3)\s*(?:h(?:ou)?rs?|小时|小時)/ig,' ').replace(/\s+/g,' ').replace(/^[\s\-–()（）]+|[\s\-–()（）]+$/g,'').trim()||String(name||'');
       const compactOf=x=>{const values=[x.section,x.folder,x.name].map(v=>String(v||'').trim()),s=values.join(' ');if(/开业|開業|grand\s*opening|soft\s*opening/i.test(s))return '开业';const season=values.slice(0,2).find(v=>/圣诞|聖誕|christmas|新年|春节|春節|中秋|节日|節日|季节|季節|seasonal/i.test(v));if(season)return season;return /优惠|促销|promotion|promo|special\s*offer/i.test(s)?'优惠':/私人护理|private\s*(?:care|treatment)/i.test(s)?'私人护理':/美容|beauty|facial/i.test(s)?'美容':/添加|add\s*on|加购|加購/i.test(s)?'添加 ADD ON':/私人|private/i.test(s)?'私人项目':/泡澡|bath|jacuzzi/i.test(s)?'泡澡':/其他|other/i.test(s)?'其他':'';};
@@ -46288,9 +46292,19 @@ detailOpen=function(a){
  if(!quickDelete){quickDelete=document.createElement('button');quickDelete.type='button';quickDelete.className='nd-menu-btn danger';quickDelete.dataset.detailQuickDelete='';quickMenu.prepend(quickDelete);}
  quickDelete.innerHTML='<span class="nd-menu-ic">'+detailIcon('trash')+'</span><span>删除预约</span>';
  quickDelete.onclick=()=>{quickMenu.hidden=true;detailShell.querySelector('[data-detail-cancel]')?.click();};
- quickMenu.querySelector('[data-detail-request-confirm] .nd-menu-ic').innerHTML=detailIcon('check');
- quickMenu.querySelector('[data-detail-request-deposit] .nd-menu-ic').textContent='ⓢ';
- quickMenu.querySelector('[data-detail-send-reminder] .nd-menu-ic').innerHTML=detailIcon('bell');
+ // The current quick menu uses plain-text buttons, so ensure the icon slot
+ // exists before updating it. A missing slot previously threw an exception
+ // and prevented every calendar appointment detail from opening.
+ const setQuickMenuIcon=(selector,markup)=>{
+   const button=quickMenu.querySelector(selector);
+   if(!button)return;
+   let slot=button.querySelector('.nd-menu-ic');
+   if(!slot){slot=document.createElement('span');slot.className='nd-menu-ic';button.prepend(slot);}
+   slot.innerHTML=markup;
+ };
+ setQuickMenuIcon('[data-detail-request-confirm]',detailIcon('check'));
+ setQuickMenuIcon('[data-detail-request-deposit]','ⓢ');
+ setQuickMenuIcon('[data-detail-send-reminder]',detailIcon('bell'));
  quickMenu.querySelector('[data-detail-copy]').innerHTML='<span class="nd-menu-ic">'+detailIcon('copy')+'</span><span>复制相同预约</span>';
  quickMenu.querySelector('[data-detail-repeat]').innerHTML='<span class="nd-menu-ic">'+detailIcon('repeat')+'</span><span>重复预约</span>';
  body.querySelector('[data-detail-date]')?.addEventListener('click',()=>ndOpenEditableBooking('date'));
@@ -46419,7 +46433,14 @@ detailShell.querySelectorAll('[data-detail-delay]').forEach(b=>b.onclick=async()
  if(r.error)throw r.error;closeDetail();await load();stat(`预约已延迟 ${delta} 分钟。`);
  }catch(e){stat(e.message,true);alert('无法延迟预约：'+e.message)}finally{detailBusy=false;}
 });
-host.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const a=appointments.find(x=>String(x.id)===String(b.dataset.edit));if(a)openCalendarBooking(a);});
+host.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{
+ const a=appointments.find(x=>String(x.id)===String(b.dataset.edit));
+ if(!a){console.warn('Calendar appointment not found:',b.dataset.edit);return;}
+ try{openCalendarBooking(a)}catch(error){
+   console.error('Unable to open grouped appointment; retrying direct detail',error);
+   try{detailOpen(a)}catch(detailError){console.error('Unable to open appointment detail',detailError);alert('预约详情暂时无法打开，请刷新后重试。');}
+ }
+});
 
 // Long press to move a single staff assignment, using existing booking RPC.
 if(!roomCols) host.querySelectorAll('.proref-booking[data-edit]').forEach(card=>{
@@ -46666,7 +46687,7 @@ async function ndRecordAutoBooking(appointmentId,branchName,serviceName){
  }catch(e){console.warn('AUTO metadata unavailable:',e?.message||e);}
 }
 el('proAppointmentCancel').onclick=async()=>{const id=form.elements.appointment_id.value;if(!id||!confirm(tr('Cancel this appointment?','确定取消这个预约吗？')))return;const buttons=[el('proAppointmentCancel'),el('proAppointmentSave')];buttons.forEach(b=>b.disabled=true);try{const r=await db.rpc('nd_pro_beta_cancel_appointment',{p_appointment_id:id});if(r.error)throw r.error;closeBooking();await load();stat(tr('Appointment cancelled.','预约已取消。'));}catch(e){stat(e.message,true);buttons.forEach(b=>b.disabled=false);}};
-form.onsubmit=async e=>{e.preventDefault();const f=e.target;if(f.dataset.ndBookingSaving==='1')return;f.dataset.ndBookingSaving='1';const x=Object.fromEntries(new FormData(f));
+form.onsubmit=async e=>{e.preventDefault();const f=e.target;if(f.dataset.ndBookingSaving==='1')return;f.dataset.ndBookingSaving='1';const x=Object.fromEntries(new FormData(f));x.customer=String(f.elements.customer?.value||x.customer||'');
  const repeatedCare=Math.max(1,Math.min(9,Number(f.elements.service?.dataset.ndCareQuantity)||1));
  const cleanedBookingNote=String(x.nd_booking_notes||'').replace(/【同项护理×\d+】\s*/g,'').replace(/【护理明细】[^\n]*(?:\n|$)/g,'').trim();
  let bookingServiceDetail='';try{const lines=JSON.parse(f.elements.service?.dataset.ndCareItems||'[]');if(Array.isArray(lines)&&lines.length)bookingServiceDetail='【护理明细】'+lines.map(y=>String(y.name)+' ×'+Number(y.count)).join('；');}catch(_){}
@@ -46721,7 +46742,7 @@ form.onsubmit=async e=>{e.preventDefault();const f=e.target;if(f.dataset.ndBooki
  if(!editing||nd83Selections.has(0))nd83Save(createdId,0,x.service);if(!editing&&ndIsAutoBooking())await ndRecordAutoBooking(createdId,x.branch,x.service);
  if(editing&&selectedWorkers.slice().sort().join(',')!==assigned(x.appointment_id).map(String).sort().join(','))await db.from('nd_pro_beta_auto_assignment_meta').update({assignment_mode:'manual',auto_enabled:false,needs_reassignment:false}).eq('appointment_id',String(createdId));
  const bookingNote=(door?'【DOOR】':'')+String(x.nd_booking_notes||'').trim();
- if(createdId&&(!editing||door)&&bookingNote){const noteResult=await db.from('nd_pro_beta_appointments').update({notes:bookingNote}).eq('id',createdId);if(noteResult.error)stat('预约已保存，但备注未同步：'+noteResult.error.message,true);}
+ if(createdId&&(!editing?Boolean(bookingNote):bookingNote!==String(appointments.find(a=>String(a.id)===String(createdId))?.notes||''))){const noteResult=await db.from('nd_pro_beta_appointments').update({notes:bookingNote}).eq('id',createdId);if(noteResult.error)stat('预约已保存，但备注未同步：'+noteResult.error.message,true);}
  if(createdId&&!editing&&ndLoginEmployeeId){
    // Booking staff is always the signed-in employee and cannot be manually picked.
    const record={appointment_id:String(createdId),booking_employee_ids:[Number(ndLoginEmployeeId)]};
@@ -48829,8 +48850,8 @@ window.ndRenderOrderFlow=function({host,customers=[],services=[],prices=[],branc
   if(stage==='detail')html=html.replace('</header>','</header>'+genderCounts());
   if(stage==='detail')html+='<button type="button" data-nd-receipt-preview class="nd-order-confirm">收据预览 / 打印 / 分享</button>';
   if(stage==='detail'){
-   const rows=items.map((x,i)=>`<article class="ndld-item nd-order-line"><span class="ndld-index">${String(i+1).padStart(2,'0')}</span><div class="ndld-info"><strong>${esc(ndMenuDisplayName(x.name))}</strong><small>${Number(x.duration)||0} MIN · 数量 ${Number(x.qty)||1}</small><div class="ndld-qty"><button type="button" data-qty="${i}" data-delta="-1" aria-label="减少数量">−</button><b>${Number(x.qty)||1}</b><button type="button" data-qty="${i}" data-delta="1" aria-label="增加数量">＋</button></div></div><div class="ndld-price">${money(Number(x.price||0)*Number(x.qty||1))}<small>单价 ${money(x.price)}</small></div></article>`).join('');
-   html=header('订单明细','products')+`<div class="ndld-page"><div class="ndld-person"><div class="ndld-avatar">${esc((member?.full_name||member?.name||'C').slice(0,1).toUpperCase())}</div><div><strong>${esc(member?.full_name||member?.name||'顾客')}</strong><small>${esc(String(member?.phone||'').replace(/.(?=.{4})/g,'•'))}</small></div><span class="ndld-status">待付款</span></div><div class="ndld-section-label">护理项目 <small>共 ${count()} 项</small></div><section class="ndld-items">${rows||'<p class="ndld-empty">尚未选择护理</p>'}</section><section class="ndld-wallet-panel"><div class="ndld-section-label">钱包兑换 <small>向右滑动查看 ›</small></div><div class="ndld-wallet-strip"><button type="button" class="ndld-wallet" data-ndld-wallet="credit"><b>储值钱包</b><small>会员余额以正式账本为准</small><strong>查看钱包</strong></button><button type="button" class="ndld-wallet" data-ndld-wallet="package"><b>配套余额</b><small>兑换需核对可用权益</small><strong>查看配套</strong></button><button type="button" class="ndld-wallet" data-ndld-wallet="voucher"><b>优惠券</b><small>已选抵扣 ${money(couponDeduction())}</small><strong>选择优惠券</strong></button><button type="button" class="ndld-wallet" data-ndld-wallet="referral"><b>邀请金</b><small>需要已审核余额</small><strong>查看邀请金</strong></button></div><p class="ndld-wallet-note">这里展示兑换入口；真实扣款仅在正式付款成功后进行。</p></section><div class="ndld-summary"><div><span>数量</span><strong>${count()}</strong></div><div><span>小计</span><strong>${money(beforeCouponTotal())}</strong></div><div><span>优惠券</span><strong>− ${money(couponDeduction())}</strong></div><div class="ndld-total"><span>应付金额</span><strong>${money(total())}</strong></div></div><div class="ndld-actions"><button type="button" data-nd-receipt-preview>收据预览 / 分享</button><button type="button" data-go="payment">付款 · ${money(total())}</button></div></div>`;
+   const rows=items.map((x,i)=>`<article class="ndld-item nd-order-line"><span class="ndld-index">${String(i+1).padStart(2,'0')}</span><div class="ndld-info"><strong>${esc(ndMenuDisplayName(x.name))}</strong><small>${Number(x.duration)>0?Number(x.duration)+' MIN · ':''}数量 ${Number(x.qty)||1}</small><div class="ndld-qty"><button type="button" data-qty="${i}" data-delta="-1" aria-label="减少数量">−</button><b>${Number(x.qty)||1}</b><button type="button" data-qty="${i}" data-delta="1" aria-label="增加数量">＋</button></div></div><div class="ndld-price">RM ${money(Number(x.price||0)*Number(x.qty||1))}<small>单价 RM ${money(x.price)}</small></div></article>`).join('');
+   html=header('订单明细','products')+`<div class="ndld-page"><div class="ndld-person"><div class="ndld-avatar">${esc((member?.full_name||member?.name||'C').slice(0,1).toUpperCase())}</div><div><strong>${esc(member?.full_name||member?.name||'顾客')}</strong><small>${esc(String(member?.phone||'').replace(/.(?=.{4})/g,'•'))}</small></div><span class="ndld-status">待付款</span></div><div class="ndld-section-label">订单项目 <small>共 ${count()} 项</small></div><section class="ndld-items">${rows||'<p class="ndld-empty">尚未选择项目</p>'}</section><section class="ndld-wallet-panel"><div class="ndld-wallet-strip" aria-label="钱包与优惠兑换"><button type="button" class="ndld-wallet" data-ndld-wallet="credit"><span class="ndld-wallet-mark">＄</span><b>储值钱包</b><small>正式账本余额</small></button><button type="button" class="ndld-wallet" data-ndld-wallet="package"><span class="ndld-wallet-mark">◇</span><b>配套余额</b><small>核对可用权益</small></button><button type="button" class="ndld-wallet ${couponDeduction()>0?'is-selected':''}" data-ndld-wallet="voucher"><span class="ndld-wallet-mark">✦</span><b>优惠券</b><small>抵扣 RM ${money(couponDeduction())}</small></button><button type="button" class="ndld-wallet" data-ndld-wallet="referral"><span class="ndld-wallet-mark">♧</span><b>邀请金</b><small>已审核余额</small></button></div><p class="ndld-wallet-note">钱包金额需与正式账本核实；左右滑动可查看其他钱包。</p></section><div class="ndld-summary"><div><span>数量</span><strong>${count()}</strong></div><div><span>小计</span><strong>RM ${money(beforeCouponTotal())}</strong></div><div><span>优惠券</span><strong>− RM ${money(couponDeduction())}</strong></div><div class="ndld-total"><span>应付金额</span><strong>RM ${money(total())}</strong></div></div><div class="ndld-actions"><button type="button" data-nd-receipt-preview>收据预览 / 分享</button><button type="button" data-go="payment">付款 · RM ${money(total())}</button></div></div>`;
   }
   host.innerHTML=`<main class="nd-order-flow" data-order-stage="${stage}">${html}${selectedService&&serviceDraft?serviceSheet():''}</main>`;
   if(stage==='detail')host.querySelectorAll('[data-ndld-wallet]').forEach(b=>b.onclick=()=>{
@@ -53832,3 +53853,192 @@ html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking > 
  font-weight:700!important;
 }
 </style>
+<style id="nd-calendar-card-top-note-bottom-v130">
+/* The name and treatment stay at the top, notes occupy the middle, and metadata stays at the bottom. */
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking{
+ display:flex!important;flex-direction:column!important;align-items:center!important;
+ justify-content:flex-start!important;text-align:center!important;
+ padding:6px 4px!important;gap:2px!important;min-height:0!important;
+}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking>strong:not(svg):not(svg *){
+ flex:0 0 auto!important;font-size:8px!important;line-height:1.15!important;
+ font-weight:700!important;padding:0 9px!important;margin:0!important;
+}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking>span:not(.nd-order-state-badge):not(.nd-calendar-booking-note):not(svg):not(svg *){
+ flex:0 0 auto!important;font-size:8px!important;line-height:1.18!important;
+ font-weight:600!important;display:-webkit-box!important;-webkit-box-orient:vertical!important;
+ -webkit-line-clamp:3!important;overflow:hidden!important;margin:0!important;
+}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking>.nd-calendar-booking-note:not(svg):not(svg *){
+ flex:1 1 auto!important;min-height:0!important;align-self:stretch!important;
+ display:-webkit-box!important;-webkit-box-orient:vertical!important;-webkit-line-clamp:4!important;
+ overflow:hidden!important;font-size:7px!important;line-height:1.2!important;
+ font-weight:400!important;color:#48617d!important;margin:5px 0 3px!important;
+ overflow-wrap:anywhere!important;word-break:break-word!important;text-align:center!important;
+ white-space:pre-line!important;
+}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking>small.nd-booking-time:not(svg):not(svg *){
+ margin-top:auto!important;flex:0 0 auto!important;font-size:8px!important;
+}
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking>small.nd-booking-status:not(svg):not(svg *),
+html body #ndProBetaPage .proref-calendar-grid button.pro-cell.proref-booking>.nd-booked-by:not(svg):not(svg *){
+ margin-top:0!important;flex:0 0 auto!important;font-size:7px!important;line-height:1.2!important;
+}
+</style>
+<style id="nd-order-wallet-typography-correction-v131">
+/* Wallet values: same baseline, never split RM and the amount into two lines. */
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances{
+  grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:7px!important;
+}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div){
+  height:52px!important;min-height:52px!important;max-height:52px!important;
+  gap:4px!important;padding:5px 4px!important;flex-wrap:nowrap!important;
+  justify-content:center!important;align-items:center!important;
+}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div)::before{
+  flex:0 0 22px!important;width:22px!important;height:22px!important;
+  font-size:12px!important;line-height:1!important;
+}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div)>b{
+  display:inline-block!important;flex:0 1 auto!important;width:auto!important;min-width:0!important;
+  white-space:nowrap!important;overflow-wrap:normal!important;word-break:normal!important;
+  font-size:clamp(9px,2.6vw,11px)!important;line-height:1.2!important;
+  letter-spacing:-.025em!important;font-weight:750!important;font-variant-numeric:tabular-nums!important;
+  text-align:center!important;
+}
+/* Every selectable treatment uses a compact, predictable vertical rhythm. */
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products>.nd-sale-single-card{
+  min-height:98px!important;height:auto!important;max-height:none!important;
+  padding:12px 10px!important;gap:5px!important;justify-content:center!important;
+}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-single-card .nd-sale-product-info{
+  flex:0 1 auto!important;gap:5px!important;justify-content:center!important;
+  margin:0!important;padding:0!important;
+}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-single-card .nd-single-name{
+  font-size:12px!important;line-height:1.35!important;font-weight:700!important;
+  margin:0!important;min-height:0!important;
+}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-single-card .nd-single-duration,
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-single-card .nd-single-price{
+  font-size:12px!important;line-height:1.3!important;margin:0!important;
+}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products>.nd-sale-product:not(.nd-sale-single-card){
+  min-height:94px!important;height:auto!important;max-height:none!important;
+  padding:11px 10px!important;gap:7px!important;
+}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-product-info{
+  min-height:0!important;gap:5px!important;
+}
+</style>
+<script id="nd-order-wallet-typography-correction-order-v131">(()=>{const apply=()=>{const s=document.getElementById('nd-order-wallet-typography-correction-v131');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
+<style id="nd-order-wallet-final-alignment-v132">
+/* Wallet balance is long: avoid awkward RM-only first line on narrow phones. */
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:first-child{
+  gap:3px!important;padding-inline:3px!important;
+}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:first-child::before{
+  flex-basis:19px!important;width:19px!important;height:19px!important;font-size:11px!important;
+}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:first-child>b{
+  font-size:clamp(8px,2.35vw,10px)!important;letter-spacing:-.035em!important;
+}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-member-balances>:is(button,div)>b{
+  overflow:hidden!important;text-overflow:clip!important;
+}
+/* Same text scale and spacing for all services, regardless of whether grouped. */
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products .nd-sale-single-card,
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products .nd-sale-time-choice{
+  box-sizing:border-box!important;
+}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products .nd-sale-single-card .nd-sale-product-info{
+  justify-content:center!important;gap:5px!important;flex:0 1 auto!important;
+}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products .nd-sale-single-card :is(.nd-single-name,.nd-single-duration,.nd-single-price){
+  margin-block:0!important;padding-block:0!important;letter-spacing:0!important;
+}
+html body #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products>.nd-sale-single-card{
+  min-height:94px!important;max-height:120px!important;padding:10px 10px!important;
+}
+</style>
+<script id="nd-order-wallet-final-alignment-order-v132">(()=>{const apply=()=>{const s=document.getElementById('nd-order-wallet-final-alignment-v132');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
+<style id="nd-service-three-column-cards-v133">
+/* Only standalone services become three compact columns; multi-duration families remain full-width. */
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products.nd-service-three-col-grid{
+  display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;
+  flex-direction:unset!important;align-items:stretch!important;
+  column-gap:8px!important;row-gap:9px!important;padding:9px 10px 16px!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products.nd-service-three-col-grid>.nd-sale-single-card{
+  grid-column:auto!important;box-sizing:border-box!important;width:100%!important;min-width:0!important;
+  min-height:108px!important;max-height:none!important;height:auto!important;
+  margin:0!important;padding:10px 5px!important;gap:5px!important;
+  border-radius:12px!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products.nd-service-three-col-grid>.nd-sale-single-card .nd-sale-product-info{
+  min-width:0!important;width:100%!important;gap:5px!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products.nd-service-three-col-grid>.nd-sale-single-card .nd-single-name{
+  font-size:11px!important;line-height:1.32!important;overflow-wrap:anywhere!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products.nd-service-three-col-grid>.nd-sale-single-card :is(.nd-single-duration,.nd-single-price){
+  font-size:11px!important;line-height:1.25!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-products.nd-service-three-col-grid>:is(.nd-sale-time-series,.nd-product-series,.nd-sale-product:not(.nd-sale-single-card)){
+  grid-column:1/-1!important;min-width:0!important;
+}
+</style>
+<script id="nd-service-three-column-cards-order-v133">(()=>{const apply=()=>{const s=document.getElementById('nd-service-three-column-cards-v133');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
+<style id="nd-order-search-readable-v134">
+/* Open search gets its own full-width row instead of remaining a 37px icon slot. */
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-toolbar:has([data-sale-search]){
+  display:flex!important;flex-wrap:wrap!important;gap:8px!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-toolbar:has([data-sale-search]) .nd-sale-type-tabs{
+  flex:1 1 100%!important;width:100%!important;min-width:0!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-toolbar:has([data-sale-search]) .nd-sale-tools{
+  display:flex!important;flex:1 1 100%!important;width:100%!important;min-width:0!important;
+  height:44px!important;min-height:44px!important;max-height:none!important;
+  overflow:visible!important;border:1px solid #ddd6c9!important;border-radius:12px!important;
+  background:#fff!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-tools [data-sale-search]{
+  display:block!important;flex:1 1 auto!important;width:100%!important;min-width:0!important;
+  height:42px!important;padding:0 12px!important;border:0!important;outline-offset:-2px!important;
+  color:#514a43!important;font-size:15px!important;font-weight:500!important;line-height:42px!important;
+  text-overflow:clip!important;-webkit-text-fill-color:#514a43!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-tools [data-sale-search]::placeholder{
+  color:#9b938a!important;opacity:1!important;-webkit-text-fill-color:#9b938a!important;
+}
+html body #ndProAppointmentSale#ndProAppointmentSale .nd-sale-stage-menu .nd-sale-tools [data-sale-search-close]{
+  flex:0 0 42px!important;width:42px!important;height:42px!important;min-height:42px!important;
+  font-size:22px!important;color:#75675a!important;
+}
+</style>
+<script id="nd-order-search-readable-order-v134">(()=>{const apply=()=>{const s=document.getElementById('nd-order-search-readable-v134');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
+<style id="nd-order-detail-balanced-v135">
+/* Order details: equal-height wallet tiles, compact typography and clear totals. */
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-page{padding:12px 12px 100px!important;background:#f8f6f2!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-person{padding:10px 12px!important;margin-bottom:12px!important;min-height:60px!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-items{margin-bottom:11px!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-items .ndld-item{grid-template-columns:18px minmax(0,1fr) minmax(84px,auto)!important;gap:7px!important;padding:11px!important;align-items:start!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-item strong{font-size:12px!important;line-height:1.38!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-item small{font-size:10px!important;line-height:1.35!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-price{font-size:12px!important;line-height:1.3!important;font-variant-numeric:tabular-nums!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-qty button{width:34px!important;height:32px!important;min-width:34px!important;min-height:32px!important;touch-action:manipulation!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-wallet-panel{padding:10px 0 0!important;margin-bottom:11px!important;background:#fffefa!important;overflow:hidden!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-wallet-strip{gap:7px!important;padding:2px 10px 10px!important;scroll-snap-type:x proximity!important;overflow-x:auto!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] button.ndld-wallet{box-sizing:border-box!important;flex:0 0 calc((100% - 21px)/4)!important;min-width:92px!important;width:calc((100% - 21px)/4)!important;height:91px!important;min-height:91px!important;max-height:91px!important;padding:7px 3px!important;display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:4px!important;text-align:center!important;background:#fffefa!important;border:1px solid #e4d8c8!important;color:#615346!important;scroll-snap-align:start!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-wallet-mark{width:27px;height:27px;flex:0 0 27px;border:1px solid #cfbc99;border-radius:50%;display:grid;place-items:center;background:#f5ede0;color:#806b4d;font-size:14px;line-height:1}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-wallet b{font-size:11px!important;line-height:1.1!important;white-space:nowrap!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-wallet small{font-size:9px!important;line-height:1.18!important;color:#97887a!important;white-space:nowrap!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] button.ndld-wallet.is-selected{background:#f0e7d8!important;border:2px solid #ad9267!important;color:#65503a!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-wallet-note{line-height:1.35!important;font-size:10px!important;margin:0 10px 10px!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-summary{padding:10px 12px!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-summary .ndld-total strong{font-size:16px!important;font-variant-numeric:tabular-nums!important}
+html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-actions button{font-size:12px!important}
+@media(max-width:380px){html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] button.ndld-wallet{flex-basis:calc((100% - 14px)/3)!important;width:calc((100% - 14px)/3)!important;min-width:89px!important}html body #ndProBetaPage#ndProBetaPage .nd-order-flow[data-order-stage="detail"] .ndld-items .ndld-item{grid-template-columns:16px minmax(0,1fr) 80px!important}}
+</style>
+<script id="nd-order-detail-balanced-order-v135">(()=>{const apply=()=>{const s=document.getElementById('nd-order-detail-balanced-v135');if(s&&document.body)document.body.appendChild(s)};if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',apply,{once:true});else apply()})();</script>
