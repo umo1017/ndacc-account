@@ -1478,7 +1478,7 @@ html body #ndProBetaPage .proref-calendar-grid button.pro-calhead.pro-employee-h
 <script id="nd-interview-contact-rules">
 (()=>{'use strict';
 function phone(value){let n=String(value??'').trim();if(!n||!/^[+0-9 ()-]+$/.test(n))return '';n=n.replace(/[ ()-]/g,'');if(n.startsWith('00'))n=n.slice(2);else if(n.startsWith('+'))n=n.slice(1);if(/^0\d+$/.test(n))n='60'+n.slice(1);else if(/^[3689]\d{7}$/.test(n))n='65'+n;return /^60(?:1\d{8,9}|3\d{8}|[45679]\d{7}|8[2-9]\d{6})$/.test(n)||/^65[3689]\d{7}$/.test(n)?'+'+n:'';}
-function validate(v){if(v['IC No']!=null&&!String(v['Applicant Type']||'').startsWith('Non-local')){const ic=String(v['IC No']).trim().replace(/[ -]/g,'');if(!/^\d{12}$/.test(ic))throw Error('IC No must contain exactly 12 digits.');v['IC No']=ic;}const p=phone(v['Contact Number']||v.Phone),email=String(v['Email Address']||v.Email||'').trim().toLowerCase();if(!p)throw Error('Enter a valid Malaysia (+60) or Singapore (+65) Contact Number.');if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('Enter a valid Email Address.');v['Contact Number']=p;v['Email Address']=email;return v;}
+function validate(v){if(String(v['IC No']||'').trim()&&!String(v['Applicant Type']||'').startsWith('Non-local')){const ic=String(v['IC No']).trim().replace(/[ -]/g,'');if(!/^\d{12}$/.test(ic))throw Error('IC No must contain exactly 12 digits.');v['IC No']=ic;}const p=phone(v['Contact Number']||v.Phone),email=String(v['Email Address']||v.Email||'').trim().toLowerCase();if(!p)throw Error('Enter a valid Malaysia (+60) or Singapore (+65) Contact Number.');if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('Enter a valid Email Address.');v['Contact Number']=p;v['Email Address']=email;return v;}
 const bounded=(p,label)=>window.ndAwaitDocumentResource?window.ndAwaitDocumentResource(p,label,20000):p;
 async function check(db,v,id=null){validate(v);const r=await bounded(db.rpc('nd_interview_contact_check',{p_phone:v['Contact Number'],p_email:v['Email Address'],p_form_id:id==null?null:String(id)}),'Contact validation');if(r.error)throw r.error;return v;}
 window.ndInterviewContacts={phone,validate,check};
@@ -19597,6 +19597,31 @@ async function saveStaff(){
   }
   saveStage='Save employee item records';const pending=ndPendingOnboardEmployee;
   if(!pending.id){let q=salaryDb.from('employees').select('id,employee_no,notes');q=pending.employee_no?q.eq('employee_no',pending.employee_no):q.eq('source_interview_id',String(pending._draftId));const {data,error}=await q.single();if(error)throw Error('Employee created; item confirmation needs retry: '+error.message);if(!data?.id)throw Error('Employee created. Reopen Staff records to confirm employee items.');Object.assign(pending,data);}
+  // V13: link only documents from the saved signed onboarding contract.
+  if(draft && window.ndSignedOnboardingDraft?.id){
+   saveStage='Link private employee documents';
+   const contractId=String(window.ndSignedOnboardingDraft.id);
+   const cr=await salaryDb.from('nd_staff_forms').select('id,form_type,form_data').eq('id',contractId).single();
+   if(cr.error)throw cr.error;
+   const fd=cr.data?.form_data||{}, signed=fd.__nd_signed_contract, source=fd.__nd_contract_source;
+   const docs=signed?.identity_documents;
+   if(docs){
+    const er=await salaryDb.from('employees').select('id,source_interview_id').eq('id',pending.id).single();
+    if(er.error)throw er.error;
+    if(cr.data.form_type!=='contract'||signed.contract_type!=='onboarding'||!signed.signed_at||!signed.employee_signature||!signed.company_signature||source?.kind!=='interview'||String(source.id??source.source_id??'')!==String(draft.id)||String(er.data.source_interview_id)!==String(draft.id))throw Error('Contract source could not be verified. Employee created; documents not linked.');
+    if(docs.bucket!=='nd-private-staff-documents')throw Error('Invalid private document bucket');
+    const required=['IC_FRONT','IC_BACK',...(docs.passport_required?['PASSPORT']:[])];
+    for(const key of required){
+     const path=docs.paths?.[key];
+     if(typeof path!=='string'||!new RegExp('^onboarding/[0-9a-f-]{36}/'+key+'[.](jpg|png|webp)$','i').test(path))throw Error('Invalid document path: '+key);
+     const existing=await salaryDb.from('nd_staff_identity_documents').select('employee_id,document_type,is_active').eq('storage_path',path).maybeSingle();
+     if(existing.error)throw existing.error;
+     if(existing.data){if(String(existing.data.employee_id)!==String(pending.id)||existing.data.document_type!==key||!existing.data.is_active)throw Error('Document already linked or inactive');continue;}
+     const linked=await salaryDb.from('nd_staff_identity_documents').insert({employee_id:pending.id,document_type:key,storage_path:path}).select('id').single();
+     if(linked.error||!linked.data)throw Error('Employee created; document link needs review: '+(linked.error?.message||key));
+    }
+   }
+  }
   // The signed conversion RPC accepts the legacy single-day field only.
   // Persist the full selection separately and verify it before reporting onboarding complete.
   if(pending._restWeekdays!==null&&pending._restWeekdays!==undefined){
@@ -19727,6 +19752,39 @@ function openEditStaff(empId){
   updateEditStaffPaymentFields();
   updateEditEmploymentType();
   byId("editStaffModal").classList.add("open");
+  // V14: private identity documents, loaded only on explicit request.
+  const oldDocs=byId('ndV14Docs');if(oldDocs)oldDocs.remove();
+  const docsPanel=document.createElement('section');docsPanel.id='ndV14Docs';
+  docsPanel.style.cssText='margin:12px 0;padding:12px;border:1px solid #e8e8e8;border-radius:10px;background:white;font-size:13px';
+  const docsTitle=document.createElement('strong');docsTitle.textContent='身份证明 / Identity documents';
+  const docsLoad=document.createElement('button');docsLoad.type='button';docsLoad.textContent='查看 / View';docsLoad.style.cssText='margin-left:10px;padding:6px 12px';
+  const docsList=document.createElement('div');docsList.setAttribute('role','status');docsPanel.append(docsTitle,docsLoad,docsList);
+  byId('editEmpNric').closest('label, .field, .form-field')?.after(docsPanel);
+  if(!docsPanel.isConnected)byId('editEmpNric').after(docsPanel);
+  const stillCurrent=()=>docsPanel.isConnected&&byId('editStaffModal').classList.contains('open')&&String(byId('editEmpId').value)===String(e.id);
+  async function authorizeDocs(){
+   const u=await salaryDb.auth.getUser();if(u.error||!u.data?.user)throw Error('Login required');
+   const a=await salaryDb.rpc('is_ndacc_admin');if(a.error||a.data!==true)throw Error('Management permission required');
+   if(String(e.outlet).toLowerCase()==='global'&&String(u.data.user.email).toLowerCase()!=='umo1017@gmail.com')throw Error('Access denied');
+  }
+  docsLoad.onclick=async()=>{docsLoad.disabled=true;docsList.textContent='Loading…';try{
+   await authorizeDocs();
+   const r=await salaryDb.from('nd_staff_identity_documents').select('document_type,storage_path,uploaded_at').eq('employee_id',e.id).eq('is_active',true).order('uploaded_at',{ascending:false});if(r.error)throw r.error;if(!stillCurrent())return;
+   docsList.replaceChildren();
+   for(const [key,label] of [['IC_FRONT','身份证正面 / IC front'],['IC_BACK','身份证反面 / IC back'],['PASSPORT','护照 / Passport']]){
+    const row=document.createElement('div');row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 0;border-top:1px solid #eee';const title=document.createElement('span');title.textContent=label;row.append(title);
+    const record=(r.data||[]).find(x=>x.document_type===key);
+    if(!record){const missing=document.createElement('small');missing.textContent='未关联 / Not linked';row.append(missing);}else{
+     const view=document.createElement('button');view.type='button';view.textContent='打开 / Open';row.append(view);
+     view.onclick=async()=>{view.disabled=true;try{await authorizeDocs();if(!stillCurrent())return;
+      const path=record.storage_path;if(typeof path!=='string'||!/^onboarding\/[0-9a-f-]{36}\/(IC_FRONT|IC_BACK|PASSPORT)\.(jpg|png|webp)$/i.test(path)||!path.split('/').pop().startsWith(key+'.'))throw Error('Invalid document path');
+      const result=await salaryDb.storage.from('nd-private-staff-documents').download(path);if(result.error)throw result.error;if(!stillCurrent())return;
+      const url=URL.createObjectURL(result.data);const dialog=document.createElement('dialog');dialog.style.cssText='max-width:90vw;max-height:90vh;padding:12px;border:1px solid #ddd;border-radius:10px';const close=document.createElement('button');close.type='button';close.textContent='关闭 / Close';const img=document.createElement('img');img.alt=label;img.style.cssText='display:block;max-width:80vw;max-height:72vh;object-fit:contain';img.src=url;dialog.append(close,img);document.body.append(dialog);const cleanup=()=>{URL.revokeObjectURL(url);dialog.remove()};dialog.addEventListener('close',cleanup,{once:true});close.onclick=()=>dialog.close();try{dialog.showModal()}catch(err){cleanup();throw err;}
+     }catch(err){if(stillCurrent())alert(err.message||'Unable to open document');}finally{view.disabled=false;}};
+    }docsList.append(row);
+   }
+  }catch(err){if(stillCurrent())docsList.textContent=err.message||'Unable to load documents';}finally{docsLoad.disabled=false;}};
+
 }
 
 async function updateStaff(){
@@ -35218,7 +35276,7 @@ document.addEventListener('DOMContentLoaded',()=>{sync();new MutationObserver(sy
   try{
    const a={document_template:'salary-advance-v1',employee_only:true,employee:{employee_name:r.employee_name,branch:r.outlet,identity:r.nric_passport||r.identity||''},company:{name:r.company_name||"NATURE'S DAO"},document_logo:r.document_logo||window.ndReferenceLogos?.passport||'',details:[['Advance Date',r.advance_date],['Advance Amount (RM)',r.amount],['Deduction Month',r.deduction_month],['Repayment Status',r.status==='repaid'?'Repaid':'Pending 7th Payroll']],clauses:[['Employee Written Consent',r.consent_text||el('ndAdvanceConsent').textContent]],employee_signature:r.signature_data||'',signed_date:String(r.created_at||r.advance_date).slice(0,10)};
    const markup=window.ndContractDocumentMarkup(a);
-   const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#eaf0ec;padding:12px}@page{size:A4 portrait;margin:0}@media print{html,body{padding:0;margin:0;background:white}.nd-advance-contract{width:210mm!important;height:297mm!important;max-width:none!important;box-shadow:none!important}}</style></head><body>'+markup+'</body></html>';
+   const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#eaf0ec;padding:12px}@page{size:A4 portrait;margin:0}@media print{html,body{padding:0;margin:0;background:white}.nd-advance-contract{width:210mm!important;height:297mm!important;max-width:none!important;box-shadow:none!important}}</style></head><body>'+markup+'<style id="nd-v10-hours-style">#ndProRestBody .nd-v10-hours{margin:8px 0;padding:10px;background:#fff;border:1px solid #e7e7e7;border-radius:9px;font-size:13px;color:#333}#ndProRestBody .nd-v10-hours summary{cursor:pointer;font-weight:500}#ndProRestBody .nd-v10-hours summary small{float:right;color:#76523e}#ndProRestBody .nd-v10-times{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}#ndProRestBody .nd-v10-times label{display:grid;gap:4px;min-width:0}#ndProRestBody .nd-v10-times input{width:100%;min-width:0;box-sizing:border-box;padding:8px;border:1px solid #ddd;border-radius:7px;font-size:13px;background:white;color:#333}#ndProRestBody .nd-v10-hours [data-hours-save]{width:100%;background:#76523e;color:white;border:0;border-radius:7px;padding:9px;font-size:13px}#ndProRestBody .nd-v10-hours [role=status]{display:block;margin-top:6px;color:#76523e;font-size:11px}</style></body></html>';
    window.ndOpenInlineDocument(html,'Salary Advance Repayment');
   }catch(error){historyStatus('Unable to open advance document: '+error.message);}
  }
@@ -36574,6 +36632,12 @@ function ndRenderContractForm(root){
  if($('ndContractMediaConsent'))$('ndContractMediaConsent').value=ndContractDraft['Media Consent']||'';
  ndContractSourcePicker(root,form,fields);$('ndContractSourceKind').value=['private_loan','cash_request'].includes(ndContractType)?'employee':ndContractSource?.kind||'interview';void $('ndContractSourceKind').onchange();
  $('ndContractType').onchange=()=>{fields.forEach(([label],i)=>ndContractDraft[label]=ndFormFieldValue(form.querySelector('[data-nd-field="Contract'+i+'"]')));if($('ndContractMediaConsent'))ndContractDraft['Media Consent']=$('ndContractMediaConsent').value;ndContractType=$('ndContractType').value;ndRenderContractForm(root);};
+ if(ndContractType==='onboarding'){
+  const section=document.createElement('section');section.id='ndOnboardingIdentity';section.style.cssText='background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:12px;margin:12px 0;font-size:13px';
+  section.innerHTML='<h4 style="font-size:15px;margin:0 0 10px">Identity Documents / 入职证件</h4><label>IC Front / 身份证正面<input type="file" name="IC_FRONT" accept="image/jpeg,image/png,image/webp" required></label><label>IC Back / 身份证反面<input type="file" name="IC_BACK" accept="image/jpeg,image/png,image/webp" required></label><label>Passport / 护照<select name="ndPassportChoice" required><option value="">请选择</option><option value="yes">Has Passport / 有护照</option><option value="no">No Passport / 无护照</option></select></label><label hidden data-passport-photo>Passport Photo / 护照照片<input type="file" name="PASSPORT" accept="image/jpeg,image/png,image/webp" disabled></label>';
+  form.prepend(section);const choice=section.querySelector('select'),photo=section.querySelector('[data-passport-photo]'),input=photo.querySelector('input');
+  choice.addEventListener('change',()=>{const yes=choice.value==='yes';photo.hidden=!yes;input.disabled=!yes;input.required=yes;if(!yes)input.value='';});
+ }
  form.onsubmit=async event=>{
  event.preventDefault();if(!ndContractSource){status('Select a person.');$('ndContractSourceRecord').focus();return;}if(!form.reportValidity())return;
  const source={...ndContractSource},type=ndContractType,values={},button=form.querySelector('[type=submit]');let passport=!!$('ndContractPassport')?.checked;
@@ -36588,6 +36652,16 @@ function ndRenderContractForm(root){
   if(!values['Employee Name']||!values.Branch||(type!=='cash_request'&&!values['IC / Passport']))throw Error(type==='cash_request'?'Complete Employee Name and Branch.':'Complete Employee Name, IC / Passport and Branch.');
   // Validate payroll terms before any onboarding contract can be prepared for signing.
   if(type==='onboarding'){
+    const docBox=form.querySelector('#ndOnboardingIdentity');
+    if(!docBox)throw Error('Identity document section unavailable.');
+    const hasPassport=docBox.querySelector('[name=ndPassportChoice]').value;
+    if(!['yes','no'].includes(hasPassport))throw Error('Select passport status.');
+    if(hasPassport==='no'){values['Passport Status']='No Passport';values['Passport No']='';passport=false;}
+    else {values['Passport Status']='Has Passport';if(!String(values['Passport No']||'').trim())throw Error('Enter Passport No in contract details.');}
+    for(const key of ['IC_FRONT','IC_BACK',...(hasPassport==='yes'?['PASSPORT']:[])]){
+      const file=docBox.querySelector('[name='+key+']')?.files?.[0];
+      if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>10*1024*1024)throw Error(key+': select JPG, PNG or WebP up to 10 MB.');
+    }
     const salaryText=String(values['Basic Salary (RM)']??'').trim();
     const salaryNumber=Number(salaryText);
     if(!salaryText||!Number.isFinite(salaryNumber)||salaryNumber<0)throw Error('Basic Salary (RM) is required before signing. Enter the agreed amount.');
@@ -36598,7 +36672,21 @@ function ndRenderContractForm(root){
   if(ndContractPersonSigned(await ndContractSignedPeople(type),values['IC / Passport'],source.kind,source.id))throw Error('This person has already signed this contract type.');
   if(passport&&ndContractPersonSigned(await ndContractSignedPeople('passport'),values['IC / Passport'],source.kind,source.id))throw Error('This person has already signed the Passport Agreement.');
   if(!current())throw Error('Person selection changed. Generate the contract again.');
-  const a=ndBuildContract(values,type,type==='onboarding'&&passport);if(type==='private_loan'){const representative=await window.ndValidateContractRepresentative($('ndAdvanceRepresentative'),values.Branch);a.representative_id=representative.id;a.representative_user_id=representative.user_id;a.representative_email=representative.email;a.representative_name=representative.name;}
+  const a=ndBuildContract(values,type,type==='onboarding'&&passport);
+  if(type==='onboarding'){
+    const box=form.querySelector('#ndOnboardingIdentity'), has=box.querySelector('[name=ndPassportChoice]').value==='yes';
+    const paths={};const prefix='onboarding/'+crypto.randomUUID();
+    for(const key of ['IC_FRONT','IC_BACK',...(has?['PASSPORT']:[])]){
+      const file=box.querySelector('[name='+key+']').files[0];
+      const ext={'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[file.type];
+      const path=prefix+'/'+key+'.'+ext;
+      const result=await client().storage.from('nd-private-staff-documents').upload(path,file,{upsert:false,contentType:file.type});
+      if(result.error)throw result.error;paths[key]=path;
+    }
+    if(!current())throw Error('Person selection changed. Generate the contract again.');
+    a.identity_documents={bucket:'nd-private-staff-documents',paths,passport_required:has};
+  }
+if(type==='private_loan'){const representative=await window.ndValidateContractRepresentative($('ndAdvanceRepresentative'),values.Branch);a.representative_id=representative.id;a.representative_user_id=representative.user_id;a.representative_email=representative.email;a.representative_name=representative.name;}
   if(['onboarding','permanent'].includes(type)&&values['Payment Method']==='Cash'){const cash=ndBuildContract({...values,'Request Date':a.signed_date,'Reason for Cash Request':'No bank account'},'cash_request',false);a.appendices??=[];a.appendices.push({title:cash.title,contract_type:'cash_request',reference_layout:cash.reference_layout,template_sha256:cash.template_sha256,details:cash.details,clauses:cash.clauses});}
   await ndOpenContractDocument({form_type:'contract',full_name:values['Employee Name'],branch:values.Branch,form_data:{...values,'Contract Type':ND_CONTRACT_TYPES[type],'Passport Agreement Included':passport,__nd_contract_source:source,__nd_signed_contract:a}},false);
  }catch(error){status('Unable to prepare contract: '+error.message);}finally{if(current())button.disabled=false;}
@@ -44157,6 +44245,23 @@ async function openRestPanel(employeeId){
   performanceActions.querySelector('.nd-staff-compliment').onclick=()=>ndOpenStaffPerformanceFromCalendar(emp,'compliment');
   performanceActions.querySelector('.nd-staff-complaint').onclick=()=>ndOpenStaffPerformanceFromCalendar(emp,'complaint');
   body.querySelector('.prostaff-title')?.after(performanceActions);
+  // V10: edit the employee's regular working hours without changing existing bookings.
+  const hours=document.createElement('section');hours.className='nd-v10-hours';
+  hours.innerHTML=`<details><summary>${tr('Working hours','工作时间')} <small data-hours-label>—</small></summary><div class="nd-v10-times"><label>${tr('Start','上班')}<input type="time" data-start disabled></label><label>${tr('End','下班')}<input type="time" data-end disabled></label></div><button type="button" data-hours-save disabled>${tr('Save working hours','保存工作时间')}</button><small role="status"></small></details>`;
+  performanceActions.after(hours);
+  // V15: read current employment classification; write only through the restricted RPC.
+  const job=document.createElement('section');job.className='nd-v10-hours';hours.after(job);
+  job.innerHTML='<details><summary>职位 / 薪资等级</summary><label>职位<input data-job-position maxlength="100" disabled></label><label>薪资模式<select data-job-scheme disabled></select></label><label>佣金等级<input data-job-grade list="nd-job-grade-options" maxlength="100" disabled><datalist id="nd-job-grade-options"></datalist></label><button type="button" disabled>保存</button><small role="status"></small></details>';
+  const jp=job.querySelector('[data-job-position]'),js=job.querySelector('[data-job-scheme]'),jg=job.querySelector('[data-job-grade]'),jb=job.querySelector('button'),jm=job.querySelector('[role=status]');
+  job.querySelector('details').addEventListener('toggle',async()=>{if(!job.querySelector('details').open)return;try{const [a,c]=await Promise.all([db.rpc('nd_admin_staff_classification',{p_employee_id:employeeId}),db.from('nd_staff_salary_schemes').select('scheme_code,scheme_name,is_active').order('sort_order')]);if(a.error)throw a.error;if(c.error)throw c.error;const v=a.data;if(!v||String(v.employee_id)!==String(employeeId))throw Error('员工资料不匹配');jp.value=v.position||'';jg.value=v.commission_grade||'';const gradeOptions=job.querySelector('datalist');gradeOptions.replaceChildren();const names=typeof window.ndInterviewGradeNames==='function'?window.ndInterviewGradeNames():[];for(const name of new Set([...names,v.commission_grade].filter(Boolean)))gradeOptions.append(new Option(name,name));js.replaceChildren(new Option('请选择',''));for(const x of c.data||[])if(x.is_active||x.scheme_code===v.salary_scheme)js.add(new Option(x.scheme_name,x.scheme_code));js.value=v.salary_scheme||'';jp.disabled=js.disabled=jg.disabled=jb.disabled=false;jm.textContent='等级名称来自现有本机等级设置；保存员工分类，不改变实际佣金计算。';}catch(e){jm.textContent=e.message;jp.disabled=js.disabled=jg.disabled=jb.disabled=true;}});
+  jb.onclick=async()=>{if(!jp.value.trim()||!js.value||!jg.value.trim()){jm.textContent='请填写完整资料';return;}jp.disabled=js.disabled=jg.disabled=jb.disabled=true;try{const r=await db.rpc('nd_admin_update_staff_classification',{p_employee_id:employeeId,p_position:jp.value.trim(),p_scheme:js.value,p_grade:jg.value.trim()});if(r.error)throw r.error;jm.textContent='已保存员工分类（佣金计算规则不变）';}catch(e){jm.textContent=e.message;}finally{jp.disabled=js.disabled=jg.disabled=jb.disabled=false;}};
+
+  const hs=hours.querySelector('[data-start]'),he=hours.querySelector('[data-end]'),hb=hours.querySelector('[data-hours-save]'),hm=hours.querySelector('[role=status]'),hl=hours.querySelector('[data-hours-label]');
+  const showHours=()=>{hl.textContent=hs.value&&he.value?hs.value+' – '+he.value+(he.value<hs.value?' (+1)':''):'—';};
+  const loadHours=async()=>{try{const r=await db.rpc('nd_beta_staff_work_schedule',{p_branch:b,p_date:date});if(r.error)throw r.error;const row=(r.data||[]).find(x=>String(x.employee_id)===String(employeeId));if(!row)throw Error(tr('Employee schedule unavailable','无法读取员工工作时间'));hs.value=(row.work_start_time||'').slice(0,5);he.value=(row.work_end_time||'').slice(0,5);hs.disabled=he.disabled=hb.disabled=false;showHours();}catch(e){hm.textContent=e.message||String(e);}};
+  hours.querySelector('details').addEventListener('toggle',()=>{if(hours.querySelector('details').open&&hs.disabled)void loadHours();});
+  hb.onclick=async()=>{if(!hs.value||!he.value||hs.value===he.value){hm.textContent=tr('Select different start and end times','请选择不同的上下班时间');return;}hb.disabled=hs.disabled=he.disabled=true;try{const r=await db.rpc('nd_update_staff_work_time',{p_employee_id:employeeId,p_start:hs.value,p_end:he.value});if(r.error)throw r.error;showHours();hm.textContent=tr('Saved. Existing appointments are unchanged.','已保存，现有预约不变。');}catch(e){hm.textContent=e.message||String(e);}finally{hb.disabled=hs.disabled=he.disabled=false;}};
+
   body.querySelector('.prostaff-add').onclick=()=>{
    el('ndProRestModal').hidden=true;
    const slot=Array.from(el('ndProContent')?.querySelectorAll('[data-slot][data-staff]')||[]).find(x=>Number(x.dataset.staff)===employeeId&&!x.hasAttribute('data-rest-blocked'));
@@ -44847,6 +44952,18 @@ let guestCount=1;
  const guestWorkers=()=>[mainWorker,...guestWorkerWrap.querySelectorAll('select[data-guest-worker]')];
  const bookedWorkerIds=new Set();
  let ndBookingRestDate='',ndBookingRestLookup={};
+ let ndV12ScheduleKey='',ndV12Schedule=new Map(),ndV12Breaks=[];
+ function ndV12Fits(id,start,duration){
+   if(ndV12ScheduleKey!==form.elements.branch.value+'|'+form.elements.date.value)return false;
+   const row=ndV12Schedule.get(String(id));
+   if(!row?.work_start_time||!row?.work_end_time||!Number.isFinite(start)||!Number.isFinite(duration)||duration<=0)return false;
+   const a=minsOf(row.work_start_time),b=minsOf(row.work_end_time);
+   if(!Number.isFinite(a)||!Number.isFinite(b)||a===b)return false;
+   const end=b<a?b+1440:b;
+   if(start<a||start+duration>end)return false;
+   return !ndV12Breaks.some(r=>{if(String(r.employee_id)!==String(id))return false;let x=minsOf(r.start_time),y=minsOf(r.end_time);if(y<x)y+=1440;return start<y&&start+duration>x;});
+ }
+
  // Rest days and scheduled breaks block AUTO only. Manual bookings made from
  // the employee/rest calendar remain possible and still undergo clash checks.
  function ndAutoWorkerResting(id,index){
@@ -44857,6 +44974,7 @@ let guestCount=1;
    const start=minsOf(form.elements.time.value);
    const duration=index===0?Number(form.elements.duration.value)||60:Number(otherGuestServices.get(index)?.duration)||Number(form.elements.duration.value)||60;
    const end=start+duration;
+   if(!ndV12Fits(id,start,duration))return true;
    const restDays=Number((ndBookingRestDate===day?ndBookingRestLookup[String(id)]:restById.get(String(id)))||0);
    if(restDays>=1)return true;
    if(restDays>0){
@@ -46864,17 +46982,17 @@ el('proQuickSave').onclick=async()=>{
      const gender=ndGuestGender(i),service=i===0?f.service.value:(otherGuestServices.get(i)?.service||f.service.value),duration=i===0?Number(f.duration.value)||60:Number(otherGuestServices.get(i)?.duration)||Number(f.duration.value)||60;
      lists.push(staff.filter(member=>{
        const id=String(member.id),profile=window.ndBetaAutoPrefs?.customers?.[String(f.customer.value)]||{};
-       return member.outlet===branchName&&ndStaffCategory(member)==='therapist'&&ndStaffGender(member)===gender&&ndAutoEnabled(id)&&ndStaffOnDate(member,day)&&!(profile.blacklist||[]).map(String).includes(id)&&!ndExcluded(id,service)&&!resting(id,duration)&&!occupied(id,duration);
+       return member.outlet===branchName&&ndStaffCategory(member)==='therapist'&&ndStaffGender(member)===gender&&ndAutoEnabled(id)&&ndStaffOnDate(member,day)&&!(profile.blacklist||[]).map(String).includes(id)&&!ndExcluded(id,service)&&!resting(id,duration)&&!occupied(id,duration)&&ndV12Fits(id,startMinute,duration);
      }).map(member=>String(member.id)));
    }
    f.time.value=oldTime;
    const longest=Math.max(60,...Array.from({length:guestCount},(_,i)=>i===0?Number(f.duration.value)||60:Number(otherGuestServices.get(i)?.duration)||Number(f.duration.value)||60));
    const customerProfile=window.ndBetaAutoPrefs?.customers?.[String(f.customer.value)]||{};
-   const eligible=staff.filter(member=>member.outlet===branchName&&ndStaffCategory(member)==='therapist'&&ndAutoEnabled(String(member.id))&&ndStaffOnDate(member,day)&&!(customerProfile.blacklist||[]).map(String).includes(String(member.id))&&!resting(String(member.id),longest)&&!occupied(String(member.id),longest));
+   const eligible=staff.filter(member=>member.outlet===branchName&&ndStaffCategory(member)==='therapist'&&ndAutoEnabled(String(member.id))&&ndStaffOnDate(member,day)&&!(customerProfile.blacklist||[]).map(String).includes(String(member.id))&&!resting(String(member.id),longest)&&!occupied(String(member.id),longest)&&ndV12Fits(member.id,startMinute,longest));
    const counts={male:eligible.filter(member=>ndStaffGender(member)==='male').length,female:eligible.filter(member=>ndStaffGender(member)==='female').length};
    const order=lists.map((ids,i)=>({ids,i})).sort((a,b)=>a.ids.length-b.ids.length);
    const match=(position,used)=>position===order.length||order[position].ids.some(id=>{if(used.has(id))return false;used.add(id);if(match(position+1,used))return true;used.delete(id);return false;});
-   return {counts,canFit:match(0,new Set())};
+   return {counts,lists,canFit:match(0,new Set())};
  }
  function ndShowAutoAvailability(data){
    ndAutoAvailabilityNotice.hidden=true;ndAutoAvailabilityNotice.replaceChildren();
@@ -46890,12 +47008,17 @@ el('proQuickSave').onclick=async()=>{
    if(!b||!d)return {bookings:[],assignments:[]};
    const from=localIso(d,'00:00'),to=new Date(new Date(from).getTime()+86400000).toISOString();
    // Check staff availability across BOTH branches, since transferred staff may be selected.
-   const [a,l,rests,overrides]=await Promise.all([
+   const auto=ndIsAutoBooking();
+   if(auto){ndV12ScheduleKey='';ndV12Schedule.clear();}
+   const [a,l,rests,overrides,schedule,breaks]=await Promise.all([
      db.from('nd_pro_beta_appointments').select('id,branch,starts_at,ends_at,status,room_id').lt('starts_at',to).gt('ends_at',from),
      db.from('nd_pro_beta_appointment_staff').select('appointment_id,employee_id'),
      db.from('nd_daily_rest_entries').select('employee_id,days').eq('rest_date',d).eq('branch',b),
-     db.from('employee_rest_day_overrides').select('employee_id,override_type').eq('work_date',d)
+     db.from('employee_rest_day_overrides').select('employee_id,override_type').eq('work_date',d),
+     auto?db.rpc('nd_beta_staff_work_schedule',{p_branch:b,p_date:d}):Promise.resolve({data:[]}),
+     auto?db.from('nd_pro_beta_staff_breaks').select('employee_id,start_time,end_time').eq('break_date',d).eq('branch',b):Promise.resolve({data:[]})
    ]);
+   if(auto){for(const r of [rests,overrides,schedule,breaks])if(r.error)throw r.error; if(form.elements.branch.value!==b||form.elements.date.value!==d)throw Error('预约日期或分行已改变，请重试。');ndV12Schedule=new Map((schedule.data||[]).map(r=>[String(r.employee_id),r]));ndV12Breaks=breaks.data||[];ndV12ScheduleKey=b+'|'+d;}
    if(a.error)throw a.error;if(l.error)throw l.error;
    const restDays={};
    for(const row of rests.data||[])restDays[String(row.employee_id)]=Number(row.days)||0;
@@ -46987,6 +47110,8 @@ form.onsubmit=async e=>{e.preventDefault();const f=e.target;if(f.dataset.ndBooki
  if(ndIsAutoBooking()&&selectedWorkers.some(id=>staff.find(s=>String(s.id)===String(id))?.outlet!==x.branch))throw Error('AUTO 只能安排当前分店的技师。');
  if(!editing&&ndIsAutoBooking()){
    const latestAvailability=await fetchAvailability();
+   const verified=ndAutoAvailabilityAt(latestAvailability,minsOf(x.time));
+   if(selectedWorkers.some((id,i)=>!verified.lists[i]?.includes(String(id))))throw Error('所选技师不符合最新工作时间、休息日或护理要求，请重新安排。');
    if(!ndShowAutoAvailability(latestAvailability))throw Error('所选时间的男女技师空位不足，请手动调整预约时间。');
  }
  if(!editing&&!ndIsAutoBooking()&&!special){
