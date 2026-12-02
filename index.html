@@ -36296,13 +36296,14 @@ const interviewSections=[
 ];
 function interviewGroups(){return interviewSections.map(([title,fields])=>{
  const mapped=fields.flatMap(f=>{
+  if(/^(IC No|IC Photo Front|IC Photo Back|Passport Status|Passport No|Passport Photo Front|Passport Photo Back)$/.test(f[0]))return [];
   if(interviewCategory!=='non_local')return f[0]==='Nationality'?[['Nationality','fixed:Malaysia']]:[f];
   if(f[0]==='IC No')return [['Passport Status','select:Has Passport|No Passport'],['Passport No','text']];
   if(f[0]==='IC Photo Front')return [];
   if(f[0]==='IC Photo Back')return [];
   return [f];
  });
- if(interviewCategory==='non_local'&&title.startsWith('SECTION A'))mapped.push(['Passport Photo Front','file'],['Passport Photo Back','file']);
+ if(title.startsWith('SECTION C'))mapped.push(['Position','text'],['Pay Model','select:|Basic + Commission|Daily Guarantee + 40%|Collaboration'],['Commission Grade','select:|'+(window.ndInterviewGradeNames?.()||['纯佣金','Part Time B','底薪 + 小时佣金','美容师']).join('|')],['Daily Guarantee (RM)','number'],['Work Start','time'],['Work End','time'],['Working Hours','text']);
  return [title,mapped];
 })}
 function syncInterviewPayment(root,isLocal){
@@ -36338,7 +36339,7 @@ function syncInterviewDepartment(root){
  const select=root.querySelector(`[data-nd-field="${departmentIndex}"]`),other=root.querySelector('[data-nd-other-department]');
  if(select&&other){other.hidden=select.value!=='Other';const sync=()=>{other.hidden=select.value!=='Other';other.querySelector('input').required=!other.hidden};sync();select.onchange=sync}
 }
-const ND_INTERVIEW_EMPLOYMENT_REQUIRED=['Branch','Department','Employment Type','Start Date'];
+const ND_INTERVIEW_EMPLOYMENT_REQUIRED=['Branch','Department','Employment Type','Start Date','Position','Pay Model','Commission Grade','Work Start','Work End'];
 function ndSyncInterviewPassport(root){
  const field=label=>[...root.querySelectorAll('.nd-form-field')].find(box=>box.querySelector('label')?.textContent===label);
  const status=field('Passport Status')?.querySelector('select');
@@ -36355,7 +36356,9 @@ function ndValidateInterviewEmployment(values){
  for(const key of ND_INTERVIEW_EMPLOYMENT_REQUIRED)if(!String(values[key]??'').trim())throw Error(key+' is required.');
  const salaryText=String(values['Basic Salary (RM)']??'').trim();if(salaryText!==''&&(!Number.isFinite(Number(salaryText))||Number(salaryText)<0))throw Error('Enter a valid non-negative Basic Salary, or leave it blank.');
  if(values['Passport Status']==='No Passport'){values['Passport No']='';values['Passport Photo Front']='';values['Passport Photo Back']='';}
- else if(String(values['Applicant Type']||'').startsWith('Non-local')&&!String(values['Passport No']||'').trim())throw Error('Enter Passport No or select No Passport.');
+ if(values['Work Start']===values['Work End'])throw Error('Work start and end must differ.');
+ values['Working Hours']=values['Work Start']+'-'+values['Work End'];
+ if(values['Pay Model']==='Daily Guarantee + 40%'&&!(Number(values['Daily Guarantee (RM)'])>0))throw Error('Enter daily guarantee.');
  if(values.Department==='Other'&&!String(values['Other Department']||'').trim())throw Error('Other Department is required.');
  values['Probation Period']='3 months';
 }
@@ -36431,7 +36434,7 @@ const ND_PASSPORT_CLAUSES=[['Employee possession','The Employee retains possessi
 function ndContractValuesFromSource(row,kind){
  const v=kind==='interview'?(row.form_data||{}):(row.interview_profile||{}),pick=(...keys)=>{for(const key of keys){const value=v[key];if(Array.isArray(value)&&value.length)return value.join(', ');if(typeof value==='string'||typeof value==='number')if(String(value).trim())return String(value)}return '';};
  const probation=pick('Probation (Months)','Probation Period').match(/\d+(?:\.\d+)?/);
- return {'Employee Name':kind==='employee'?row.name:row.full_name||pick('Full Name','Candidate Name'),'IC / Passport':kind==='employee'?row.nric_passport||pick('IC No','Passport No','IC / Passport'):pick('IC No','Passport No','IC / Passport'),'Home Address':row.home_address||pick('Home Address'),'Contact Number':row.phone||row.contact_number||pick('Contact Number'),Nationality:row.nationality||pick('Nationality')||(/local.*malaysian/i.test(pick('Applicant Type'))?'Malaysia':''),Branch:kind==='employee'?row.outlet:row.branch||pick('Branch','Preferred Branch'),'Start Date':kind==='employee'?row.join_date||pick('Start Date'):pick('Start Date'),Position:row.position||pick('Other Department','Department','Position','Position Applied'),'Basic Salary (RM)':kind==='employee'&&row.guaranteed_pay!=null?String(row.guaranteed_pay):pick('Basic Salary (RM)','Basic Pay (RM)'),'Allowance (RM)':kind==='employee'&&row.allowance!=null?String(row.allowance):pick('Allowance (RM)')||'0','Probation (Months)':probation?.[0]||'3','Working Hours':row.working_hours||pick('Working Hours')||window.ndBusinessConfig?.contracts?.working_hours,'Payment Authorisation Reference':row.payment_authorisation_reference||pick('Payment Authorisation Reference'),'Rest Day':Array.isArray(row.fixed_rest_weekdays)&&row.fixed_rest_weekdays.length?row.fixed_rest_weekdays.map(n=>['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][n]).filter(Boolean).join(', '):Number.isInteger(row.fixed_rest_weekday)?['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][row.fixed_rest_weekday]||'':pick('Rest Day'),'Payment Method':(row.payment_method||pick('Payment Method')||'').replace(/^bank$/i,'Bank Transfer')};
+ return {'Employee Name':kind==='employee'?row.name:row.full_name||pick('Full Name','Candidate Name'),'IC / Passport':kind==='employee'?row.nric_passport||pick('IC No','Passport No','IC / Passport'):pick('IC No','Passport No','IC / Passport'),'Home Address':row.home_address||pick('Home Address'),'Contact Number':row.phone||row.contact_number||pick('Contact Number'),Nationality:row.nationality||pick('Nationality')||(/local.*malaysian/i.test(pick('Applicant Type'))?'Malaysia':''),Branch:kind==='employee'?row.outlet:row.branch||pick('Branch','Preferred Branch'),'Start Date':kind==='employee'?row.join_date||pick('Start Date'):pick('Start Date'),Position:row.position||pick('Position','Other Department','Department','Position Applied'),'Basic Salary (RM)':kind==='employee'&&row.guaranteed_pay!=null?String(row.guaranteed_pay):pick('Basic Salary (RM)','Basic Pay (RM)'),'Allowance (RM)':kind==='employee'&&row.allowance!=null?String(row.allowance):pick('Allowance (RM)')||'0','Probation (Months)':probation?.[0]||'3','Working Hours':row.working_hours||pick('Working Hours')||window.ndBusinessConfig?.contracts?.working_hours,'Payment Authorisation Reference':row.payment_authorisation_reference||pick('Payment Authorisation Reference'),'Rest Day':Array.isArray(row.fixed_rest_weekdays)&&row.fixed_rest_weekdays.length?row.fixed_rest_weekdays.map(n=>['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][n]).filter(Boolean).join(', '):Number.isInteger(row.fixed_rest_weekday)?['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][row.fixed_rest_weekday]||'':pick('Rest Day'),'Payment Method':(row.payment_method||pick('Payment Method')||'').replace(/^bank$/i,'Bank Transfer')};
 }
 async function ndContractRequest(build,signal,timeout=15000){
  const controller=new AbortController();let timer;
@@ -36576,7 +36579,7 @@ function ndRenderContractForm(root){
  const source={...ndContractSource},type=ndContractType,values={},button=form.querySelector('[type=submit]');let passport=!!$('ndContractPassport')?.checked;
  if(button.disabled)return;button.disabled=true;
  fields.forEach(([label],i)=>values[label]=ndFormFieldValue(form.querySelector('[data-nd-field="Contract'+i+'"]')).trim());
- if(type==='onboarding'&&source.foreign){values['Payment Method']='Cash';passport=true;}
+ if(type==='onboarding'&&source.foreign){values['Payment Method']='Cash';} if(values['Passport Status']==='No Passport'){values['Passport No']='';passport=false;}
  const current=()=>form.isConnected&&type===ndContractType&&ndContractSource?.kind===source.kind&&ndContractSource?.id===source.id;
  try{
   if(type==='private_loan'){status('Loading company template…');await ndReferenceTemplateReady;}
@@ -36690,7 +36693,7 @@ function ndContractFields(type){
  if(type==='cash_request')return person.concat([['Position','text'],['Request Date','date'],['Reason for Cash Request','select:|No bank account|Bank account temporarily unavailable|Other'],['Other Reason','textarea'],['Additional Terms','textarea']]);
  if(type==='confirmation')return person.concat([['Start Date','date'],['Confirmation Date','date'],['Previous Position','text'],['Position','text'],['Basic Salary (RM)','number'],['Notice Period','text'],['Additional Terms','textarea']]);
  if(type==='private_loan')return person.concat([['Loan Principal (RM)','number'],['Disbursement Date','date'],['Maturity Date','date'],['Disbursement Status','select:|Not Yet Disbursed|Received'],['Disbursement Reference','text'],['Repayment Method','select:|Bank Transfer|Cash'],['Witness Name','text'],['Witness IC / Passport','text'],['Additional Terms','textarea']]);
- const fields=ndContractBaseFields(type);if(['onboarding','permanent'].includes(type))fields.splice(fields.findIndex(f=>f[0]==='Position')+1,0,['Notice Period','text']);return fields;
+ const fields=ndContractBaseFields(type);if(['onboarding','permanent'].includes(type))fields.splice(fields.findIndex(f=>f[0]==='Position')+1,0,['Notice Period','text'],['Pay Model','select:|Basic + Commission|Daily Guarantee + 40%|Collaboration'],['Commission Grade','select:|'+(window.ndInterviewGradeNames?.()||['纯佣金','Part Time B','底薪 + 小时佣金','美容师']).join('|')],['Daily Guarantee (RM)','number'],['Working Hours','text'],['Passport Status','select:|Has Passport|No Passport'],['Passport No','text']);return fields;
 }
 function ndBuildContract(v,type,passport){
  if(!['cash_request','confirmation','private_loan'].includes(type)){
@@ -47807,6 +47810,7 @@ const ndGradeDefaults=[{name:'纯佣金',mode:'percent',value:40,group:'tech'},{
 function ndGradeRead(k,f){try{return JSON.parse(localStorage.getItem(k)||'null')??f}catch(e){return f}}
 function ndGrades(){return [...ndGradeDefaults,...ndGradeRead('nd-grade-custom-v2',[])];}
 function ndCommissionLevels(){return ndGrades().map(g=>g.name)}
+window.ndInterviewGradeNames=()=>ndCommissionLevels();
 function ndGradeRule(d,g){return {...g,...(d.commissionRules?.[g.name]||{})}}
 function ndCommissionPanel(d,kind){return ['tech','cash'].map(group=>`<div class="ndc-caption">${group==='tech'?'技师':'Cashier'}</div><section>${ndGrades().filter(g=>g.group===group).map(g=>{const r=ndGradeRule(d,g);return `<button class="ndc-row" data-level-edit="${esc(g.name)}"><span>${esc(g.name)}</span><span class="ndc-value">${esc(r.mode==='hourly'?'RM '+r.value+'/h':r.mode==='fixed'?'RM '+r.value:r.value+'%'+(r.noncash!=null?' / '+r.noncash+'%':''))} ›</span></button>`}).join('')}</section>`).join('')+`<section><button class="ndc-row ndc-value" data-level-add>＋ 添加等级</button><button class="ndc-row" data-grade-staff>员工等级选择 <span>›</span></button></section>`;}
 function ndBindCommission(layer,d,draw){d.commissionRules ||= {};
@@ -55167,3 +55171,14 @@ setInterval(mount,1000);})();
 html body #ndProBetaPage#ndProBetaPage .nd-home-compact-welcome{display:block!important;padding:10px 12px!important;min-height:0!important} .nd-home-stats{display:grid;grid-template-columns:1fr 1.55fr 1fr;gap:4px;margin-top:9px;text-align:center}.nd-home-stats>div{min-width:0;display:grid;gap:3px;align-content:center}.nd-home-stats>div+div{border-left:1px solid #ffffff40}.nd-home-stats b{font-size:15px;color:white;overflow-wrap:anywhere}.nd-home-stats small{font-size:10px;color:#f1e5db}#ndBetaToolsNew{position:fixed!important;top:auto!important;right:15px!important;bottom:calc(18px + env(safe-area-inset-bottom))!important;z-index:800!important}#ndBetaToolsNew button{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:#70513e;color:white;box-shadow:0 3px 12px #0002}html body #ndProBetaPage .nd-home-luxe-brand>button[data-home-language]{font-size:12px!important}html body #ndProBetaPage .nd-home-luxe-title small{font-size:9px!important}
 </style>
 <style id="nd-home-branch-order-v4">#ndProBetaPage .nd-home-welcome-top{display:flex;align-items:center;justify-content:space-between;gap:8px}#ndProBetaPage .nd-home-welcome-top [data-home-branch]{font-size:10px;color:#f1e5db;text-align:right;max-width:55%}</style>
+
+<style id="nd-beta-management-unified-v5">
+#ndBetaExternalReturn{display:none!important}
+body.nd90-beta-external, #ndProBetaPage{--nd-management-accent:#76523e;--nd-management-bg:#f7f4f0;--nd-management-border:#e5ddd3}
+#ndProBetaPage .nd-bform,body.nd-beta-form-entry #ndStaffFormsPage{background:#f7f4f0!important;color:#4c362b!important}
+#ndProBetaPage .nd-bform button,body.nd-beta-form-entry #ndStaffEntryForm button,body.nd-beta-form-entry #ndContractEntry button{border-radius:9px!important;font-size:13px!important}
+#ndProBetaPage .nd-bform-tabs button.is-on,#ndProBetaPage .nd-bform-detail>button,body.nd-beta-form-entry #ndStaffEntryForm .btn,body.nd-beta-form-entry #ndContractEntry .btn{background:#76523e!important;color:white!important}
+#ndProBetaPage .nd-bform-actions button,#ndProBetaPage .nd-bform-item button{color:#76523e!important;background:#fff!important;border:1px solid #e5ddd3!important}
+body.nd-beta-form-entry :is(#ndStaffEntryForm,#ndContractEntry) :is(input:not([type=checkbox]),select,textarea){font-size:13px!important;border:1px solid #e5ddd3!important;border-radius:8px!important;max-width:100%;box-sizing:border-box}
+body.nd-beta-form-entry #ndStaffEntryForm fieldset{background:#fff!important;border-color:#e5ddd3!important;padding:12px!important}body.nd-beta-form-entry #ndStaffEntryForm legend{color:#76523e!important;font-size:13px!important}
+</style><script id="nd-beta-management-menu-v5">(()=>{const sync=()=>{const old=document.getElementById('ndBetaExternalReturn');let menu=document.getElementById('ndBetaLegacyMenuV5');const on=document.body.classList.contains('nd90-beta-external')&&old&&!old.hidden;if(!on){menu?.remove();return}if(menu)return;menu=document.createElement('details');menu.id='ndBetaLegacyMenuV5';menu.style.cssText='position:fixed;left:12px;top:12px;z-index:2147483646;background:#fff;border:1px solid #e5ddd3;border-radius:10px;padding:8px;color:#76523e';const label=document.createElement('summary');label.textContent='☰';label.setAttribute('aria-label','菜单');const b=document.createElement('button');b.type='button';b.textContent='Beta 主页';b.style.cssText='display:block;background:#76523e;color:white;border:0;border-radius:8px;padding:10px;margin-top:8px';b.onclick=()=>{menu.remove();old.click()};menu.append(label,b);document.body.append(menu)};new MutationObserver(sync).observe(document.body,{attributes:true,attributeFilter:['class'],childList:true});sync()})();</script>
