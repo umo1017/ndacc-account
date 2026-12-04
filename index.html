@@ -35408,30 +35408,7 @@ document.addEventListener('DOMContentLoaded',()=>{sync();new MutationObserver(sy
   try{
    const a={document_template:'salary-advance-v1',employee_only:true,employee:{employee_name:r.employee_name,branch:r.outlet,identity:r.nric_passport||r.identity||''},company:{name:r.company_name||"NATURE'S DAO"},document_logo:r.document_logo||window.ndReferenceLogos?.passport||'',details:[['Advance Date',r.advance_date],['Advance Amount (RM)',r.amount],['Deduction Month',r.deduction_month],['Repayment Status',r.status==='repaid'?'Repaid':'Pending 7th Payroll']],clauses:[['Employee Written Consent',r.consent_text||el('ndAdvanceConsent').textContent]],employee_signature:r.signature_data||'',signed_date:String(r.created_at||r.advance_date).slice(0,10)};
    const markup=window.ndContractDocumentMarkup(a);
-   const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#eaf0ec;padding:12px}@page{size:A4 portrait;margin:0}@media print{html,body{padding:0;margin:0;background:white}.nd-advance-contract{width:210mm!important;height:297mm!important;max-width:none!important;box-shadow:none!important}}</style></head><body>'+markup+'<style id="nd-staff-booking-permission-css">
-.nd-booking-access{display:grid;gap:12px;color:#604a39;min-width:0}.nd-booking-access .nd-ba-card{background:#fffdfa;border:1px solid #e3d9cb;border-radius:12px;padding:12px;display:grid;gap:8px}.nd-booking-access select{width:100%;box-sizing:border-box}.nd-booking-access label{min-height:36px;display:flex;align-items:center;gap:10px;font-size:13px}.nd-booking-access input{flex:none}.nd-booking-access .nd-ba-save{background:#604a39!important;color:#fff!important}.nd-booking-access p{font-size:12px;line-height:1.6;margin:0;overflow-wrap:anywhere}.nd-booking-access button{width:100%}.nd-booking-access header button{width:44px}.nd-booking-access h4{margin:0;font-size:14px}
-</style>
-<script id="nd-staff-booking-permission-admin">
-(()=>{'use strict';
-const scopes=['Eco Botanic','Nusa Bestari'];
-const flags=[['view_team','查看全店预约表'],['create_team','为其他员工添加新预约']];
-const make=(tag,t,c)=>{const x=document.createElement(tag);if(t!=null)x.textContent=t;if(c)x.className=c;return x;};
-const button=(t,fn,c)=>{const x=make('button',t,c);x.type='button';x.onclick=fn;return x;};
-const rpc=async(db,name,args)=>{const r=await db.rpc(name,args);if(r.error)throw Error(r.error.message||'后台连接失败');return r.data;};
-window.ndStaffBookingPermissions=(host,db,back)=>{
- const root=make('section',null,'nd123-panel nd-booking-access');const head=make('header');head.append(button('‹',back),make('strong','员工预约权限'),make('span'));const body=make('div',null,'nd-ba-card');root.append(head,body);host.replaceChildren(root);
- const load=async()=>{body.replaceChildren(make('p','正在读取后台授权…'));try{
- const data=await rpc(db,'ndacc_staff_booking_permissions_list',{});if(!root.isConnected)return;if(data?.authorized!==true||!Array.isArray(data.employees))throw Error('后台未确认管理权限');
- const employees=data.employees.filter(e=>e.employee_id!=null&&String(e.outlet||'').toLowerCase()!=='global');body.replaceChildren();body.append(make('p','经理、店长、柜台可按授权分行查看全店预约及新增预约。普通技师仅限本人。此处不会授予财务或其他管理权限。'));
- const sel=make('select');sel.setAttribute('aria-label','选择员工');for(const e of employees){const o=make('option',[e.name,e.role,e.outlet].filter(Boolean).join(' · '));o.value=String(e.employee_id);sel.append(o);}body.append(sel);const panel=make('div',null,'nd-booking-access');body.append(panel);
- const draw=()=>{panel.replaceChildren();const e=employees.find(e=>String(e.employee_id)===sel.value);if(!e){panel.append(make('p','暂无可管理员工'));return;}const allowed=Array.isArray(e.allowed_branches)?scopes.filter(b=>e.allowed_branches.includes(b)):[];const selected=new Map();for(const b of allowed){const row=(e.permissions||[]).find(p=>p.branch===b)||{};selected.set(b,{branch:b,view_team:row.view_team===true,create_team:row.create_team===true&&row.view_team===true});}
- panel.append(make('p','当前职位：'+(e.role||'未设置')));if(!allowed.length){panel.append(make('p','后台未授予任何可配置分行。'));return;}
- for(const b of allowed){const card=make('div',null,'nd-ba-card');card.append(make('h4',b));const row=selected.get(b);const inputs={};for(const [key,label] of flags){const lab=make('label');const input=make('input');input.type='checkbox';input.checked=row[key];inputs[key]=input;input.onchange=()=>{row[key]=input.checked;if(key==='view_team'&&!input.checked){row.create_team=false;inputs.create_team.checked=false;}if(key==='create_team'&&input.checked){row.view_team=true;inputs.view_team.checked=true;}};lab.append(input,make('span',label));card.append(lab);}panel.append(card);}
- const status=make('p');status.setAttribute('role','status');const save=button('保存权限',async()=>{save.disabled=true;sel.disabled=true;for(const input of panel.querySelectorAll('input'))input.disabled=true;try{const permissions=[...selected.values()];const result=await rpc(db,'ndacc_staff_booking_permissions_save',{p_employee_id:e.employee_id,p_permissions:permissions});if(result?.authorized!==true||result?.saved!==true)throw Error('后台没有确认保存');e.permissions=permissions;status.textContent='后台已确认保存';}catch(err){status.textContent='未保存：'+err.message;}finally{save.disabled=false;sel.disabled=false;for(const input of panel.querySelectorAll('input'))input.disabled=false;}},'nd-ba-save');panel.append(save,status);};sel.onchange=draw;draw();
- }catch(e){if(!root.isConnected)return;body.replaceChildren(make('strong','预约权限尚未连接'),make('p','未能读取正式权限，不会使用本机资料代替，也不会授予任何新权限。'),make('p',e.message),button('重新读取',load));}};void load();};
-})();
-</script>
-</body></html>';
+   const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#eaf0ec;padding:12px}@page{size:A4 portrait;margin:0}@media print{html,body{padding:0;margin:0;background:white}.nd-advance-contract{width:210mm!important;height:297mm!important;max-width:none!important;box-shadow:none!important}}</style></head><body>'+markup+'</body></html>';
    window.ndOpenInlineDocument(html,'Salary Advance Repayment');
   }catch(error){historyStatus('Unable to open advance document: '+error.message);}
  }
@@ -56725,5 +56702,30 @@ window.nd186ReferralAdmin=(root,db,options={})=>{
 </script>
 <style id="nd187-alert-style">#nd187ReferralAlert{box-sizing:border-box;width:min(520px,calc(100vw - 24px));max-height:88dvh;padding:0;border:1px solid #d8cbb9;border-radius:14px;background:#f5f1eb;color:#604a39;overflow:auto}#nd187ReferralAlert::backdrop{background:#281d1680}#nd187ReferralAlert header{position:sticky;top:0;background:#f5f1eb;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #d8cbb9;z-index:1}#nd187ReferralAlert header button{background:#fffdfa;color:#604a39;border:1px solid #d8cbb9;border-radius:8px;min-height:40px;padding:6px 12px}#nd187ReferralAlert main{padding:12px}</style>
 <script id="nd187-alert-entry">(()=>{window.nd187OpenReview=(db,requestId)=>{let d=document.getElementById('nd187ReferralAlert');if(!d){d=document.createElement('dialog');d.id='nd187ReferralAlert';const h=document.createElement('header'),t=document.createElement('strong'),b=document.createElement('button'),m=document.createElement('main');t.textContent='新邀请申请';b.textContent='关闭';b.type='button';b.onclick=()=>d.close();h.append(t,b);d.append(h,m);document.body.append(d);d.addEventListener('close',()=>m.replaceChildren());}const root=d.querySelector('main');root.replaceChildren();if(!d.open)d.showModal();if(!db||!requestId){root.textContent='缺少有效的审核申请编号，请从邀请管理重新读取。';return;}window.nd186ReferralAdmin(root,db,{alertOnly:true,requestId:String(requestId)});};})();</script>
+
+<style id="nd-staff-booking-permission-css">
+.nd-booking-access{display:grid;gap:12px;color:#604a39;min-width:0}.nd-booking-access .nd-ba-card{background:#fffdfa;border:1px solid #e3d9cb;border-radius:12px;padding:12px;display:grid;gap:8px}.nd-booking-access select{width:100%;box-sizing:border-box}.nd-booking-access label{min-height:36px;display:flex;align-items:center;gap:10px;font-size:13px}.nd-booking-access input{flex:none}.nd-booking-access .nd-ba-save{background:#604a39!important;color:#fff!important}.nd-booking-access p{font-size:12px;line-height:1.6;margin:0;overflow-wrap:anywhere}.nd-booking-access button{width:100%}.nd-booking-access header button{width:44px}.nd-booking-access h4{margin:0;font-size:14px}
+</style>
+<script id="nd-staff-booking-permission-admin">
+(()=>{'use strict';
+const scopes=['Eco Botanic','Nusa Bestari'];
+const flags=[['view_team','查看全店预约表'],['create_team','为其他员工添加新预约']];
+const make=(tag,t,c)=>{const x=document.createElement(tag);if(t!=null)x.textContent=t;if(c)x.className=c;return x;};
+const button=(t,fn,c)=>{const x=make('button',t,c);x.type='button';x.onclick=fn;return x;};
+const rpc=async(db,name,args)=>{const r=await db.rpc(name,args);if(r.error)throw Error(r.error.message||'后台连接失败');return r.data;};
+window.ndStaffBookingPermissions=(host,db,back)=>{
+ const root=make('section',null,'nd123-panel nd-booking-access');const head=make('header');head.append(button('‹',back),make('strong','员工预约权限'),make('span'));const body=make('div',null,'nd-ba-card');root.append(head,body);host.replaceChildren(root);
+ const load=async()=>{body.replaceChildren(make('p','正在读取后台授权…'));try{
+ const data=await rpc(db,'ndacc_staff_booking_permissions_list',{});if(!root.isConnected)return;if(data?.authorized!==true||!Array.isArray(data.employees))throw Error('后台未确认管理权限');
+ const employees=data.employees.filter(e=>e.employee_id!=null&&String(e.outlet||'').toLowerCase()!=='global');body.replaceChildren();body.append(make('p','经理、店长、柜台可按授权分行查看全店预约及新增预约。普通技师仅限本人。此处不会授予财务或其他管理权限。'));
+ const sel=make('select');sel.setAttribute('aria-label','选择员工');for(const e of employees){const o=make('option',[e.name,e.role,e.outlet].filter(Boolean).join(' · '));o.value=String(e.employee_id);sel.append(o);}body.append(sel);const panel=make('div',null,'nd-booking-access');body.append(panel);
+ const draw=()=>{panel.replaceChildren();const e=employees.find(e=>String(e.employee_id)===sel.value);if(!e){panel.append(make('p','暂无可管理员工'));return;}const allowed=Array.isArray(e.allowed_branches)?scopes.filter(b=>e.allowed_branches.includes(b)):[];const selected=new Map();for(const b of allowed){const row=(e.permissions||[]).find(p=>p.branch===b)||{};selected.set(b,{branch:b,view_team:row.view_team===true,create_team:row.create_team===true&&row.view_team===true});}
+ panel.append(make('p','当前职位：'+(e.role||'未设置')));if(!allowed.length){panel.append(make('p','后台未授予任何可配置分行。'));return;}
+ for(const b of allowed){const card=make('div',null,'nd-ba-card');card.append(make('h4',b));const row=selected.get(b);const inputs={};for(const [key,label] of flags){const lab=make('label');const input=make('input');input.type='checkbox';input.checked=row[key];inputs[key]=input;input.onchange=()=>{row[key]=input.checked;if(key==='view_team'&&!input.checked){row.create_team=false;inputs.create_team.checked=false;}if(key==='create_team'&&input.checked){row.view_team=true;inputs.view_team.checked=true;}};lab.append(input,make('span',label));card.append(lab);}panel.append(card);}
+ const status=make('p');status.setAttribute('role','status');const save=button('保存权限',async()=>{save.disabled=true;sel.disabled=true;for(const input of panel.querySelectorAll('input'))input.disabled=true;try{const permissions=[...selected.values()];const result=await rpc(db,'ndacc_staff_booking_permissions_save',{p_employee_id:e.employee_id,p_permissions:permissions});if(result?.authorized!==true||result?.saved!==true)throw Error('后台没有确认保存');e.permissions=permissions;status.textContent='后台已确认保存';}catch(err){status.textContent='未保存：'+err.message;}finally{save.disabled=false;sel.disabled=false;for(const input of panel.querySelectorAll('input'))input.disabled=false;}},'nd-ba-save');panel.append(save,status);};sel.onchange=draw;draw();
+ }catch(e){if(!root.isConnected)return;body.replaceChildren(make('strong','预约权限尚未连接'),make('p','未能读取正式权限，不会使用本机资料代替，也不会授予任何新权限。'),make('p',e.message),button('重新读取',load));}};void load();};
+})();
+</script>
+
 </body>
 </html>
