@@ -43682,13 +43682,20 @@ function renderHome(host){
   const count=async(q)=>{const r=await ndBetaDeadline(q,10000,'dashboard');if(r.error||r.count==null)throw Error(r.error?.message||'Count unavailable');return Number(r.count);};
   const run=async(key,fn)=>{try{setCount(key,await fn());}catch(e){failures++;setCount(key,null);}};
   try{await Promise.all([
-   run('customers',()=>count(exact('nd_pro_beta_customers'))),
-   run('pos',()=>window.ndSharedPendingOrders?.list().length??null),
+   run('customers',async()=>{const [members,people]=await Promise.all([count(exact('nd_pro_beta_member_master')),count(exact('nd_pro_beta_customers'))]);return tr('Members','会员')+' '+members.toLocaleString('en-MY')+' · '+tr('Customers','顾客')+' '+people.toLocaleString('en-MY')}),
+   run('forms_beta',async()=>tr('Forms','表单')+' '+await count(scoped(exact('nd_staff_forms')))),
+   run('sidebarOrders',async()=>tr('Order lines','订货明细')+' '+await count(scoped(exact('order_working_items')).is('nd_deleted_at',null))),
+   run('reports',async()=>tr('Daily reports','日报')+' '+await count(scoped(exact('daily_settlements')))),
+   run('broadcast_beta',async()=>{let q=exact('ndacc_broadcast_drafts');if(homeBranch!=='all')q=q.in('branch',['all',homeBranch]);return tr('My drafts','我的草稿')+' '+await count(q)}),
+   run('referral_home',async()=>{const r=await ndBetaDeadline(db.rpc('ndacc_referral_review_list',{p_status:'pending',p_offset:0,p_limit:26}),10000,'referral');if(r.error)throw r.error;const rows=Array.isArray(r.data)?r.data:r.data?.rows;if(!Array.isArray(rows))throw Error('Invalid referral list');return tr('Pending','待审核')+' '+(rows.length>=26?'25+':rows.length)}),
+   run('salary_home',()=>tr('Scan to view','扫码查看')),
+   run('staff_growth',async()=>{let q=exact('nd_staff_training').in('status',['pending','training']);if(homeBranch!=='all'){const ids=staff.filter(e=>(e.outlet||e.branch)===homeBranch).map(e=>e.id);if(!ids.length)return tr('Training','培训中')+' 0';q=q.in('trainee_id',ids)}return tr('Training','培训中')+' '+await count(q)}),
+   run('pos',()=>{const rows=window.ndSharedPendingOrders?.list();if(!rows)throw Error('Orders unavailable');return tr('Device drafts','本机挂单')+' '+rows.filter(x=>homeBranch==='all'||x.branch===homeBranch).length}),
    run('sidebarStaff',()=>count(exact('employees').is('nd_archived_at',null).is('last_working_date',null).neq('outlet','global').filter('outlet',homeBranch==='all'?'in':'eq',homeBranch==='all'?'(Eco Botanic,Nusa Bestari)':homeBranch))),
    run('cancelled',async()=>{const counts=await Promise.all((homeBranch==='all'?valid:[homeBranch]).map(b=>{const w=branchWindow(b);return count(exact('nd_pro_beta_appointments').eq('branch',b).eq('status','cancelled').or('booking_business_date.eq.'+w.day+',and(booking_business_date.is.null,starts_at.gte.'+w.start+',starts_at.lt.'+w.end+')'));}));return counts.reduce((a,b)=>a+b,0);}),
    run('report',async()=>{const counts=await Promise.all((homeBranch==='all'?valid:[homeBranch]).map(b=>{const w=branchWindow(b);return count(exact('nd_pro_beta_orders').eq('branch',b).in('order_status',['paid','completed']).gte('created_at',w.start).lt('created_at',w.end));}));return counts.reduce((a,b)=>a+b,0);}),
    run('appointments',async()=>{const branches=homeBranch==='all'?valid:[homeBranch];const counts=await Promise.all(branches.map(b=>{const w=branchWindow(b);return count(exact('nd_pro_beta_appointments').eq('branch',b).not('status','in','(cancelled,no_show,deleted)').or('booking_business_date.eq.'+w.day+',and(booking_business_date.is.null,starts_at.gte.'+w.start+',starts_at.lt.'+w.end+')'));}));return counts.reduce((x,y)=>x+y,0);}),
-   (async()=>{try{const auth=await ndBetaDeadline(db.auth.getUser(),10000,'announcements');if(!auth.data?.user)return;const [a,b]=await Promise.all([ndBetaDeadline(db.from('nd_announcements').select('id,updated_at,created_at').eq('active',true).limit(1000),10000,'announcements'),ndBetaDeadline(db.from('nd_announcement_reads').select('announcement_id,read_at').eq('user_id',auth.data.user.id).limit(1000),10000,'announcement reads')]);if(a.error||b.error)return;const reads=new Map((b.data||[]).map(x=>[String(x.announcement_id),x.read_at]));const unread=(a.data||[]).filter(x=>!reads.has(String(x.id))||Date.parse(reads.get(String(x.id)))<Date.parse(x.updated_at||x.created_at)).length;if(homeRoot.isConnected)badge(homeRoot.querySelector('[data-quick="announcements"]'),unread);}catch(_){}})()
+   (async()=>{try{const auth=await ndBetaDeadline(db.auth.getUser(),10000,'announcements');if(!auth.data?.user)return;const [a,b]=await Promise.all([ndBetaDeadline(db.from('nd_announcements').select('id,updated_at,created_at').eq('active',true).limit(1000),10000,'announcements'),ndBetaDeadline(db.from('nd_announcement_reads').select('announcement_id,read_at').eq('user_id',auth.data.user.id).limit(1000),10000,'announcement reads')]);if(a.error||b.error)throw a.error||b.error;const reads=new Map((b.data||[]).map(x=>[String(x.announcement_id),x.read_at]));const unread=(a.data||[]).filter(x=>!reads.has(String(x.id))||Date.parse(reads.get(String(x.id)))<Date.parse(x.updated_at||x.created_at)).length;if(homeRoot.isConnected)badge(homeRoot.querySelector('[data-quick="announcements"]'),unread);}catch(_){failures++;}})()
   ]);}finally{refreshing=false;if(homeRoot.isConnected&&status)status.textContent=failures?tr('Some data unavailable','部分资料未读取'):tr('Updated','已更新');}
  }
  if(window.__ndPremiumHomeTimer)clearInterval(window.__ndPremiumHomeTimer);
@@ -43788,6 +43795,17 @@ function ndV110Growth(host){
  q('[data-drafts]').onclick=e=>{const id=e.target.closest('[data-end]')?.dataset.end;if(!id||!confirm('确认解除此培训绑定？历史记录将保留。'))return;try{save(read().map(d=>String(d.id)===id?{...d,endedAt:new Date().toISOString()}:d));drawDrafts();}catch(e){q('[data-status]').textContent='保存失败：'+e.message;}};
  q('[data-confirm]').onclick=()=>{if(!trainer||!students.size||!chosen.size)return;const t=roster.find(x=>String(x.id)===trainer),ss=roster.filter(x=>students.has(String(x.id))&&String(x.id)!==trainer);if(!t||!ss.length)return;try{const latest=read();const keys=new Set([...chosen].map(keyOf));const conflict=latest.some(d=>!d.endedAt&&(d.studentIds||[]).some(id=>students.has(String(id)))&&(d.projects||[]).some(n=>keys.has(keyOf(n))));if(conflict){q('[data-status]').textContent='存在相同员工及护理的绑定，请先解除原绑定。';return;}const record={id:globalThis.crypto?.randomUUID?.()||String(Date.now()),branch:outlet(t),trainerBranch:outlet(t),studentBranches:ss.map(outlet),trainerId:trainer,trainerName:name(t),studentIds:ss.map(x=>String(x.id)),studentNames:ss.map(name),projects:[...chosen],createdAt:new Date().toISOString(),bindingMode:'long_term',commissionMode:'default_pending_backend'};save([record,...latest]);students.clear();chosen.clear();drawStudents();drawProjects();drawDrafts();q('[data-status]').textContent='本机长期绑定已保存；正式佣金尚未连接。';}catch(e){q('[data-status]').textContent='保存失败：'+(e.message||e);}};
  drawStudents();drawProjects();drawDrafts();
+ const cloud=document.createElement('section');cloud.className='ndbs-card';root.append(cloud);
+ const heading=document.createElement('h3');heading.textContent='正式培训记录';cloud.append(heading);
+ const list=document.createElement('div');cloud.append(list);list.textContent='读取中…';
+ void (async()=>{try{
+  const items=[];for(let i=0;;i+=500){const r=await db.from('nd_staff_training').select('id,mentor_id,trainee_id,status,training_date,nd_pro_beta_catalog_items(name)').order('id',{ascending:false}).range(i,i+499);if(r.error)throw r.error;items.push(...r.data);if(r.data.length<500)break}
+  if(!root.isConnected)return;list.replaceChildren();const people=new Map(staff.map(e=>[String(e.id),e]));
+  for(const t of items){const student=people.get(String(t.trainee_id)),mentor=people.get(String(t.mentor_id));
+   if(branch!=='all'&&(!student||outlet(student)!==branch))continue;
+   const line=document.createElement('p');line.textContent=[t.training_date,mentor?name(mentor):'#'+t.mentor_id,'→',student?name(student):'#'+t.trainee_id,t.nd_pro_beta_catalog_items?.name,t.status].filter(Boolean).join(' ');list.append(line)}
+  if(!list.children.length)list.textContent='暂无正式培训记录';
+ }catch(e){list.textContent='培训记录读取失败：'+e.message}})();
 }
 let ndReportDate=todayMY();
 function ndShiftDate(d,n){const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);}
@@ -52844,10 +52862,43 @@ window.ndPaidReviewOpen=function(receipt,order){
 <style>.nd-broadcast label{display:grid;gap:5px;margin:8px 0;font-size:12px}.nd-broadcast label[hidden]{display:none}.nd-broadcast input,.nd-broadcast textarea,.nd-broadcast select{width:100%;box-sizing:border-box;font-size:12px;padding:8px;border:1px solid #ebe4dc;border-radius:8px;background:white;color:#333}.nd-broadcast button{font-size:12px;margin:4px}.nd-broadcast [data-list]>div{display:flex;justify-content:space-between}</style>
 <script>
 function ndBetaBroadcast(host,back,db){
- host.innerHTML=`<section class="ndbs nd-broadcast"><header><button data-back>‹</button><b>广播 Broadcast</b><span></span></header><section class="ndbs-card"><b>新建广播</b><label>标题<input data-title maxlength="150"></label><label>内容<textarea data-content rows="5"></textarea></label><label>宣传图片网址<input data-image type="url"></label><label>预约链接<input data-link type="url"></label><label>发布分行<select data-branch><option value="all">全部分行</option></select></label><label>接收对象<select data-audience><option value="all">所有顾客</option><option value="member">指定会员等级</option><option value="selected">指定顾客</option></select></label><label data-target hidden>接收对象标识<input data-target-value></label><label>发布时间（马来西亚时间）<input data-start type="datetime-local"></label><label>结束时间（马来西亚时间）<input data-end type="datetime-local"></label><button data-save>保存本机草稿</button><button data-publish disabled>发布广播（后台未连接）</button><small data-status>草稿仅本机可见，不会发送给顾客。</small></section><section class="ndbs-card"><b>本机草稿</b><div data-list></div></section></section>`;
- const q=x=>host.querySelector('[data-'+x+']');q('back').onclick=back;const fields=['title','content','image','link','branch','audience','target-value','start','end'];let key=null, drafts=[], editing=-1;const status=t=>q('status').textContent=t;function draw(){q('list').replaceChildren();drafts.forEach((d,i)=>{const row=document.createElement('div'),b=document.createElement('button'),del=document.createElement('button');b.textContent=d.title;del.textContent='删除';b.onclick=()=>{editing=i;fields.forEach(k=>q(k).value=d[k]||'');q('audience').onchange();};del.onclick=()=>{drafts.splice(i,1);editing=-1;persist();draw()};row.append(b,del);q('list').append(row)});if(!drafts.length)q('list').textContent='暂无草稿';}function persist(){localStorage.setItem(key,JSON.stringify(drafts))}q('audience').onchange=()=>q('target').hidden=q('audience').value==='all';q('save').onclick=()=>{if(!key)return status('请先登录');const d=Object.fromEntries(fields.map(k=>[k,q(k).value.trim()]));if(!d.title||!d.content)return status('请填写标题和内容');if(d.audience!=='all'&&!d['target-value'])return status('请填写接收对象标识');if(d.start&&d.end&&d.end<=d.start)return status('结束时间必须晚于发布时间');if(editing<0)drafts.push(d);else drafts[editing]=d;try{persist();editing=-1;draw();status('已保存本机草稿，未发布。')}catch(e){status('保存失败：'+e.message)}};q('save').disabled=true;db.auth.getUser().then(r=>{if(!r.data?.user||!q('save'))return;key='ndBroadcastDraft:'+r.data.user.id;try{drafts=JSON.parse(localStorage.getItem(key)||'[]')}catch(_){}q('save').disabled=false;draw()});db.from('daily_outlets').select('*').then(r=>{if(!q('branch')||r.error)return;for(const x of r.data||[]){const n=x.name||x.outlet||x.branch||x.outlet_name;if(typeof n==='string'&&n){const o=document.createElement('option');o.value=n;o.textContent=n;q('branch').append(o)}}});
+ host.innerHTML=`<section class="ndbs nd-broadcast"><header><button data-back>‹</button><b>广播 Broadcast</b><span></span></header><section class="ndbs-card"><b>新建广播</b><label>标题<input data-title maxlength="150"></label><label>内容<textarea data-content rows="5"></textarea></label><label>宣传图片网址<input data-image type="url"></label><label>预约链接<input data-link type="url"></label><label>发布分行<select data-branch><option value="all">全部分行</option></select></label><label>接收对象<select data-audience><option value="all">所有顾客</option><option value="member">指定会员等级</option><option value="selected">指定顾客</option></select></label><label data-target hidden>接收对象标识<input data-target-value></label><label>发布时间（马来西亚时间）<input data-start type="datetime-local"></label><label>结束时间（马来西亚时间）<input data-end type="datetime-local"></label><button data-save>保存草稿</button><button data-publish disabled>发布广播（后台未连接）</button><small data-status>草稿仅本人可见。</small></section><section class="ndbs-card"><b>我的草稿</b><div data-list></div></section></section>`;
+ const root=host.querySelector('.nd-broadcast'),q=k=>root.querySelector('[data-'+k+']');
+ const fields=['title','content','image','link','branch','audience','target-value','start','end'];
+ let user,rows=[],editing=null,busy=false;
+ const table=()=>db.from('ndacc_broadcast_drafts'),status=t=>q('status').textContent=t;
+ q('back').onclick=back;
+ q('audience').onchange=()=>q('target').hidden=q('audience').value==='all';
+ function draw(){
+  const box=q('list');box.replaceChildren();
+  for(const row of rows){
+   const line=document.createElement('div'),open=document.createElement('button'),del=document.createElement('button');
+   open.textContent=row.fields.title;del.textContent='删除';
+   open.onclick=()=>{if(busy)return;editing=row;fields.forEach(k=>q(k).value=row.fields[k]||'');q('audience').onchange()};
+   del.onclick=()=>action(async()=>{if(!confirm('删除这份草稿？'))return;const r=await table().delete().eq('id',row.id).eq('revision',row.revision).select('id').single();if(r.error)throw r.error;if(editing?.id===row.id)clear();await load()});
+   line.append(open,del);box.append(line);
+  }
+  if(!rows.length)box.textContent='暂无草稿';
+ }
+ function clear(){editing=null;fields.forEach(k=>q(k).value=['branch','audience'].includes(k)?'all':'');q('audience').onchange()}
+ async function load(){const all=[];for(let i=0;;i+=500){const r=await table().select('id,branch,fields,revision').eq('owner_id',user).order('id').range(i,i+499);if(r.error)throw r.error;all.push(...r.data);if(r.data.length<500)break}rows=all;draw()}
+ async function action(fn){if(busy)return;busy=true;q('save').disabled=true;try{await fn()}catch(e){status('操作未完成，请重新打开核对：'+e.message)}finally{busy=false;q('save').disabled=!user}}
+ q('save').onclick=()=>action(async()=>{
+  const d=Object.fromEntries(fields.map(k=>[k,q(k).value.trim()]));
+  if(!d.title||!d.content||(!d['target-value']&&d.audience!=='all')||(d.start&&d.end&&d.end<=d.start)){status('请检查标题、内容、接收对象和发布时间');return}
+  if(!editing)editing={id:crypto.randomUUID(),revision:0};
+  const payload={branch:d.branch,fields:d,revision:editing.revision+1};
+  const query=editing.revision?table().update(payload).eq('id',editing.id).eq('revision',editing.revision):table().insert({...payload,id:editing.id});
+  const r=await query.select('id').single();if(r.error)throw r.error;clear();await load();status('草稿已保存');
+ });
+ void action(async()=>{const auth=await db.auth.getUser();if(!auth.data?.user)throw Error('请先登录');user=auth.data.user.id;
+ const outlets=await db.from('daily_outlets').select('*');if(outlets.error)throw outlets.error;
+ for(const x of outlets.data||[]){const n=x.name||x.outlet||x.branch||x.outlet_name;if(n)q('branch').add(new Option(n,n))}
+ await load();
+ const old=JSON.parse(localStorage.getItem('ndBroadcastDraft:'+user)||'[]');
+ for(const d of old){const b=document.createElement('button');b.textContent='打开旧本机草稿 · '+d.title;b.onclick=()=>{editing=null;fields.forEach(k=>q(k).value=d[k]||'');q('audience').onchange();status('点保存即可同步这份草稿')};root.append(b)}
+ });
 }
-
 </script>
 
 <style id="nd-beta-uniform-preferences">
