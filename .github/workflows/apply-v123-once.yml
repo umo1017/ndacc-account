@@ -1,0 +1,36 @@
+name: Apply isolated V123 patch
+on:
+  push:
+    branches: [fix/v123-qr-commission]
+    paths: ['.github/workflows/apply-v123-once.yml']
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: github.ref == 'refs/heads/fix/v123-qr-commission'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Apply and check exact patch
+        run: |
+          set -eu
+          python3 scripts/apply_v123_qr_commission_fix.py
+          git diff --check
+          test "$(git diff --name-only)" = index.html
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('index.html').read_text(encoding='utf-8')
+          marker='id="nd-v123-page-permission"'
+          t=s[s.index(marker):s.index('</script>',s.index(marker))]
+          Path('/tmp/v123.js').write_text(t[t.index('>')+1:],encoding='utf-8')
+          PY
+          node --check /tmp/v123.js
+      - name: Commit only HTML to repair branch
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- index.html
+          git commit -m "Apply validated V123 QR and commission patch"
+          git push origin HEAD:refs/heads/fix/v123-qr-commission
