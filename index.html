@@ -47530,32 +47530,31 @@ form.onsubmit=async e=>{e.preventDefault();const f=e.target;if(f.dataset.ndBooki
    const latestAvailability=await fetchAvailability();
    if(!ndShowAutoAvailability(latestAvailability))throw Error('所选时间的男女技师空位不足，请手动调整预约时间。');
  }
- if(!editing&&!ndIsAutoBooking()&&!special){
-   const fresh=await fetchAvailability();
-   const requested=selectedWorkers.map((id,i)=>({employee_id:Number(id),service_name:i===0?x.service:otherGuestServices.get(i)?.service,duration_minutes:i===0?duration:Number(otherGuestServices.get(i)?.duration)}));
-   const conflicts=fresh.bookings.filter(a=>!busyStatuses.has(a.status)&&requested.some(w=>Date.parse(a.starts_at)<startMs+w.duration_minutes*60000&&Date.parse(a.ends_at)>startMs&&fresh.assignments.some(l=>String(l.appointment_id)===String(a.id)&&String(l.employee_id)===String(w.employee_id))));
-   if(conflicts.length){
-     const r=await db.rpc('nd_pro_beta_create_manual_with_auto_reassignment',{p_booking:payload,p_guests:requested,p_notes:(door?'【DOOR】':'')+String(x.nd_booking_notes||'').trim(),p_booking_employee_id:ndLoginEmployeeId?Number(ndLoginEmployeeId):null});
-     if(r.error)throw Error(r.error.code==='PGRST202'||r.error.code==='42883'?'后台尚未安装 AUTO 原子调动功能；原预约未修改，请勿重复提交。':r.error.message);
-     if(!r.data?.success)throw Error(r.data?.message||'未能确认全部预约安全保存，请检查预约表。');
-     date=x.date;branch=x.branch;closeBooking();await load();stat('人工预约已保存，AUTO 预约已重新分配。');return;
+ if(!editing&&!special){
+   const auto=ndIsAutoBooking();
+   const selections=selectedWorkers.map((id,index)=>({
+     employee_id:Number(id),service_name:index===0?x.service:otherGuestServices.get(index)?.service,
+     duration_minutes:index===0?duration:Number(otherGuestServices.get(index)?.duration),
+     gender:auto?(index<ndMaleGuests?'male':'female'):null,traits:auto?ndGuestTraits(index):[]
+   }));
+   if(selections.some(item=>!item.service_name||!Number.isFinite(item.duration_minutes)||item.duration_minutes<5))throw Error('请为每位顾客选择护理和时间');
+   let grouped=auto||selections.length>1;
+   if(!grouped){
+     const fresh=await fetchAvailability();
+     grouped=fresh.bookings.some(a=>!busyStatuses.has(a.status)&&Date.parse(a.starts_at)<startMs+duration*60000&&Date.parse(a.ends_at)>startMs&&fresh.assignments.some(link=>String(link.appointment_id)===String(a.id)&&String(link.employee_id)===String(selections[0].employee_id)));
    }
- }
- if(!editing&&guestCount>1&&!special){
-   const selections=selectedWorkers.map((workerId,i)=>i===0?{employee_id:workerId,service:x.service,duration:Number(x.duration)}:{employee_id:workerId,...otherGuestServices.get(i)});
-   if(selections.some(s=>!s.service||!Number.isFinite(Number(s.duration))||Number(s.duration)<5))throw Error('请为每一位顾客选择护理和时长。');
-   // Each person is a real appointment with its own service and therapist.
-   // The server validates clashes for each appointment; no pretend group transaction.
-   for(const item of selections){
-     const itemEnd=new Date(new Date(start).getTime()+Number(item.duration)*60000).toISOString();
-     const r=await db.rpc('nd_pro_beta_create_booking_with_room',{p_branch:x.branch,p_starts_at:start,p_ends_at:itemEnd,p_service_name:item.service,p_employee_ids:[Number(item.employee_id)],p_room_id:null,p_customer_id:x.customer});
-     if(r.error)throw r.error;
-     groupCreated++;
-     const createdId=typeof r.data==='object'?(r.data?.id??r.data?.appointment_id):r.data;
-     nd83Save(createdId,selections.indexOf(item),item.service);if(ndIsAutoBooking())await ndRecordAutoBooking(createdId,x.branch,item.service);
-     if(createdId){if(ndLoginEmployeeId){const stored=await db.from('nd_pro_beta_booking_staff_meta').upsert({appointment_id:String(createdId),booking_employee_ids:[Number(ndLoginEmployeeId)]},{onConflict:'appointment_id'});if(stored.error)stat('预约已建立，但预约员工记录未同步：'+stored.error.message,true);}const groupNote=(door?'【DOOR】':'')+String(x.nd_booking_notes||'').trim();if(groupNote){const nr=await db.from('nd_pro_beta_appointments').update({notes:groupNote}).eq('id',createdId);if(nr.error)stat('预约已建立，但备注同步失败：'+nr.error.message,true);}}
+   if(grouped){
+   const info={...payload,auto_mode:auto,p_room_id:selections.length>1?null:payload.p_room_id};
+   const result=await db.rpc('nd_pro_beta_create_manual_with_auto_reassignment',{
+     p_booking:info,p_guests:selections,p_notes:(door?'【DOOR】':'')+String(x.nd_booking_notes||'').trim(),
+     p_booking_employee_id:ndLoginEmployeeId?Number(ndLoginEmployeeId):null
+   });
+   if(result.error)throw Error(result.error.message);
+   const ids=result.data?.appointment_ids;
+   if(!result.data?.success||!Array.isArray(ids)||ids.length!==selections.length)throw Error('请刷新预约表核对保存结果');
+   ids.forEach((id,index)=>nd83Save(id,index,selections[index].service_name));
+   date=x.date;branch=x.branch;closeBooking();await load();stat('已保存 '+ids.length+' 个预约。');return;
    }
-   date=x.date;branch=x.branch;closeBooking();await load();stat('已新增 '+groupCreated+' 位顾客的关联预约。');return;
  }
  if(door&&f.elements.room_id)f.elements.room_id.value='';if(!special){const check=await fetchAvailability();if(!applyAvailability(check))throw Error('所选技师或房间已被预约。');}const r=await db.rpc(editing?'nd_pro_beta_update_booking_with_room':'nd_pro_beta_create_booking_with_room',payload);if(r.error)throw r.error;
  const createdId=editing?x.appointment_id:(typeof r.data==='object'?(r.data?.id??r.data?.appointment_id):r.data);
@@ -56727,6 +56726,38 @@ const flags=[['view_team','查看全店预约表'],['create_team','为其他员�
 const make=(tag,t,c)=>{const x=document.createElement(tag);if(t!=null)x.textContent=t;if(c)x.className=c;return x;};
 const button=(t,fn,c)=>{const x=make('button',t,c);x.type='button';x.onclick=fn;return x;};
 const rpc=async(db,name,args)=>{const r=await db.rpc(name,args);if(r.error)throw Error(r.error.message||'后台连接失败');return r.data;};
+function staffBookingConfig(panel,db,employee){
+ const group=make('details'),summary=make('summary','个人班次与 AUTO 排班');group.append(summary);panel.append(group);
+ let opened=false;
+ group.ontoggle=async()=>{
+   if(!group.open||opened)return;opened=true;
+   const form=make('div');group.append(form);
+   try{
+     let current=await rpc(db,'ndacc_booking_staff_config',{p_employee_id:employee.employee_id});
+     if(!group.isConnected)return;
+     function field(label,type,value){
+       const wrap=make('label',label),input=make('input');input.type=type;input.value=value||'';wrap.append(input);form.append(wrap);return input;
+     }
+     const start=field('个人上班时间','time',current.start?.slice(0,5)),end=field('个人下班时间','time',current.end?.slice(0,5));
+     const gender=make('select');gender.setAttribute('aria-label','AUTO 技师性别');
+     for(const [value,label] of [['','未设置性别'],['male','男技师'],['female','女技师']])gender.add(new Option(label,value));
+     gender.value=current.gender||'';form.append(gender);
+     const excluded=make('textarea');excluded.value=(current.exclusions||[]).join('\n');const label=make('label','不能安排的护理（每行一个完整项目名称）');label.append(excluded);form.append(label);
+     const enabled=field('允许 AUTO 安排','checkbox','');enabled.checked=current.enabled;
+     const status=make('p');status.setAttribute('role','status');
+     const save=button('保存排班设置',async()=>{
+       save.disabled=true;
+       try{
+         const settings={start:start.value||null,end:end.value||null,gender:gender.value||null,enabled:enabled.checked,exclusions:excluded.value.split('\n').map(x=>x.trim()).filter(Boolean)};
+         current=await rpc(db,'ndacc_booking_staff_config',{p_employee_id:employee.employee_id,p_settings:settings,p_expected:current});
+         status.textContent='排班设置已保存';
+       }catch(e){status.textContent=e.message}finally{save.disabled=false}
+     });
+     form.append(save,status);
+   }catch(e){form.textContent=e.message;group.addEventListener('toggle',()=>{if(!group.open){opened=false;form.remove()}},{once:true});}
+ };
+}
+
 window.ndStaffBookingPermissions=(host,db,back)=>{
  const root=make('section',null,'nd123-panel nd-booking-access');const head=make('header');head.append(button('‹',back),make('strong','员工预约权限'),make('span'));const body=make('div',null,'nd-ba-card');root.append(head,body);host.replaceChildren(root);
  const load=async()=>{body.replaceChildren(make('p','正在读取后台授权…'));try{
@@ -56734,6 +56765,7 @@ window.ndStaffBookingPermissions=(host,db,back)=>{
  const employees=data.employees.filter(e=>e.employee_id!=null&&String(e.outlet||'').toLowerCase()!=='global');body.replaceChildren();body.append(make('p','经理、店长、柜台可按授权分行查看全店预约及新增预约。普通技师仅限本人。此处不会授予财务或其他管理权限。'));
  const sel=make('select');sel.setAttribute('aria-label','选择员工');for(const e of employees){const o=make('option',[e.name,e.role,e.outlet].filter(Boolean).join(' · '));o.value=String(e.employee_id);sel.append(o);}body.append(sel);const panel=make('div',null,'nd-booking-access');body.append(panel);
  const draw=()=>{panel.replaceChildren();const e=employees.find(e=>String(e.employee_id)===sel.value);if(!e){panel.append(make('p','暂无可管理员工'));return;}const allowed=Array.isArray(e.allowed_branches)?scopes.filter(b=>e.allowed_branches.includes(b)):[];const selected=new Map();for(const b of allowed){const row=(e.permissions||[]).find(p=>p.branch===b)||{};selected.set(b,{branch:b,view_team:row.view_team===true,create_team:row.create_team===true&&row.view_team===true});}
+ staffBookingConfig(panel,db,e);
  panel.append(make('p','当前职位：'+(e.role||'未设置')));if(!allowed.length){panel.append(make('p','后台未授予任何可配置分行。'));return;}
  for(const b of allowed){const card=make('div',null,'nd-ba-card');card.append(make('h4',b));const row=selected.get(b);const inputs={};for(const [key,label] of flags){const lab=make('label');const input=make('input');input.type='checkbox';input.checked=row[key];inputs[key]=input;input.onchange=()=>{row[key]=input.checked;if(key==='view_team'&&!input.checked){row.create_team=false;inputs.create_team.checked=false;}if(key==='create_team'&&input.checked){row.view_team=true;inputs.view_team.checked=true;}};lab.append(input,make('span',label));card.append(lab);}panel.append(card);}
  const status=make('p');status.setAttribute('role','status');const save=button('保存权限',async()=>{save.disabled=true;sel.disabled=true;for(const input of panel.querySelectorAll('input'))input.disabled=true;try{const permissions=[...selected.values()];const result=await rpc(db,'ndacc_staff_booking_permissions_save',{p_employee_id:e.employee_id,p_permissions:permissions});if(result?.authorized!==true||result?.saved!==true)throw Error('后台没有确认保存');e.permissions=permissions;status.textContent='后台已确认保存';}catch(err){status.textContent='未保存：'+err.message;}finally{save.disabled=false;sel.disabled=false;for(const input of panel.querySelectorAll('input'))input.disabled=false;}},'nd-ba-save');panel.append(save,status);};sel.onchange=draw;draw();
