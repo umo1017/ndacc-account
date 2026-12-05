@@ -8166,6 +8166,24 @@ body:has(#ndIntegratedMemberOverlay.nd-open) #mainSidebar:not(.hidden){
   }
 
   let authMode="login";
+  // The provider can return the same error in both the query and fragment.
+  function showLoginReturnError(){
+    const url=new URL(window.location.href);
+    const fragment=new URLSearchParams(url.hash.slice(1));
+    const error=url.searchParams.get("error")||fragment.get("error");
+    if(!error)return;
+    authMessage(error==="access_denied"
+      ?"登录未完成。要继续，请重新选择 Google 账号。"
+      :"登录失败，请重新登录。",true);
+    const fragmentHasError=fragment.has("error");
+    for(const name of ["error","error_code","error_description"]){
+      url.searchParams.delete(name);
+      if(fragmentHasError)fragment.delete(name);
+    }
+    if(fragmentHasError)url.hash=fragment.toString();
+    history.replaceState(history.state,"",url.pathname+url.search+url.hash);
+  }
+  showLoginReturnError();
   $("googleLogin").onclick=async()=>{
     const button=$("googleLogin");
     button.disabled=true;
