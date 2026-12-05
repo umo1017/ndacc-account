@@ -17865,13 +17865,26 @@ async function ndLoadV4QuarterForSalary(month){
   const monthsRes=await salaryDb.from('nd_bonus_v4_months').select('*').in('bonus_month',qMonths);
   if(monthsRes.error)throw monthsRes.error;
   const months=(monthsRes.data||[]).filter(m=>String(m.branch||'').toLowerCase()!=='global');
-  if(!months.length)return result;
+  const saved=new Map();
+  const key=(month,branch,id)=>JSON.stringify([month,branch,Number(id)]);
+  // Paginate so the API row limit cannot silently drop monthly awards.
+  for(let offset=0;;offset+=500){
+    const page=await salaryDb.from('branch_bonus_monthly')
+      .select('bonus_month,branch,employee_id,bonus_amount').in('bonus_month',qMonths)
+      .order('bonus_month').order('branch').order('employee_id').range(offset,offset+499);
+    if(page.error)throw page.error;
+    for(const row of page.data){
+      if(row.branch.toLowerCase()==='global' || row.bonus_amount==null)continue;
+      saved.set(key(row.bonus_month,row.branch,row.employee_id),row);
+    }
+    if(page.data.length<500)break;
+  }
   const ids=months.map(m=>m.id);
-  const [mgrRes,staffRes,dedRes]=await Promise.all([
+  const [mgrRes,staffRes,dedRes]=ids.length ? await Promise.all([
     salaryDb.from('nd_bonus_v4_managers').select('*').in('month_id',ids),
     salaryDb.from('nd_bonus_v4_staff').select('*').in('month_id',ids),
     salaryDb.from('nd_bonus_v4_deductions').select('*').in('month_id',ids)
-  ]);
+  ]) : [{data:[]},{data:[]},{data:[]}];
   for(const r of [mgrRes,staffRes,dedRes])if(r.error)throw r.error;
   const put=(id,n)=>{const k=Number(id);if(!Number.isFinite(k))return;result.set(k,Math.round(((result.get(k)||0)+n)*100)/100)};
   for(const m of months){
@@ -17879,6 +17892,7 @@ async function ndLoadV4QuarterForSalary(month){
     const managerIds=new Set(mgrs.map(x=>Number(x.employee_id)));
     const total=Math.max(0,Number(m.total_sales??m.total_performance??0));
     for(const x of mgrs){
+      saved.delete(key(m.bonus_month,m.branch,x.employee_id));
       const pct=Math.max(0,Number(x.bonus_percent??x.bonus_pct??0));
       put(x.employee_id,Math.round(total*pct)/100);
     }
@@ -17894,8 +17908,12 @@ async function ndLoadV4QuarterForSalary(month){
     ).sort((a,b)=>Number(a.employee_id)-Number(b.employee_id));
     if(!eligible.length)continue;
     const base=Math.floor(poolCents/eligible.length),remainder=poolCents%eligible.length;
-    eligible.forEach((x,i)=>put(x.employee_id,(base+(i<remainder?1:0))/100));
+    eligible.forEach((x,i)=>{
+      if(!saved.has(key(m.bonus_month,m.branch,x.employee_id)))
+        put(x.employee_id,(base+(i<remainder?1:0))/100);
+    });
   }
+  for(const row of saved.values())put(row.employee_id,Number(row.bonus_amount));
   return result;
 }
 let salaryQuarter3BonusMap=new Map();
@@ -19354,7 +19372,8 @@ async function confirm14th(empId){
     }
     // 14th Allowance deduction is based solely on 7th payroll; no extra manual field.
     const m=monthlyFor(id);
-    const c=applyFourteenManualOverrides(e,calculate14th({...m,reward:Number(m.reward||0)+ndTargetBonusForEmployee(e),w_bonus:0},snapshotFor(id),salaryQuarter3BonusFor(id)));
+    const quarterBonus=(await ndLoadV4QuarterForSalary(salaryMonth.slice(0,7))).get(id)??0;
+    const c=applyFourteenManualOverrides(e,calculate14th({...m,reward:Number(m.reward||0)+ndTargetBonusForEmployee(e),w_bonus:0},snapshotFor(id),quarterBonus));
     const row={
       employee_id:e.id,
       salary_month:salaryMonth,
