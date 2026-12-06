@@ -41013,7 +41013,16 @@ async function showMemberSection(c,section,sub=''){
    target.querySelector('#nmhSaveDocument').onclick=async()=>{const status=target.querySelector('#nmhDocumentStatus');status.textContent='保存中…';try{await saveMemberWidget(c.id,key,target.querySelector('#nmhDocument').value,false);status.textContent='已保存'}catch(e){status.textContent='保存失败：'+e.message}};return;
   }
   if(section==='推荐'||section==='用户推荐'){await window.ndV111MemberReferral(target,c,db());return;}
-   if(section==='亲属'){target.innerHTML='<p>关联亲属必须使用已绑定的会员账户与关系类别。当前关系资料尚未验证，因此不显示推测的亲属名单。</p>';return;}
+  if(section==='亲属'){
+   const saved=JSON.parse(localStorage.getItem('nd-care-person-v30:'+c.id)||'[]');
+   const links=saved.filter(p=>p.memberId&&p.relation&&String(p.memberId)!==String(c.id));
+   if(!links.length){target.textContent='本机尚无已关联的亲属会员';return;}
+   const result=await db().from('nd_pro_beta_customers').select('id,full_name').in('id',[...new Set(links.map(p=>p.memberId))]);
+   if(result.error)throw result.error;
+   const names=new Map(result.data.map(p=>[String(p.id),p.full_name]));
+   target.innerHTML=links.filter(p=>names.has(String(p.memberId))).map(p=>row(p.relation,names.get(String(p.memberId)))).join('')||'关联会员资料不可见';
+   return;
+  }
   if(section==='信息'){target.innerHTML=row('姓名',c.full_name)+row('电话',c.phone)+row('邮箱',c.email)+`<button id="nmhEditProfile" class="nmh-link">查看完整会员信息 ›</button>`;target.querySelector('#nmhEditProfile').onclick=()=>{if(window.ndProOpenCustomerProfile){hide();window.ndProOpenCustomerProfile(c.id)}};return;}
  }catch(e){if(target.isConnected)target.textContent='读取失败：'+(e.message||e)}
 }
@@ -41039,11 +41048,12 @@ async function loadMemberBalances(c,profile,key){
  const verification=await read(()=>db().from('nd_pro_beta_wallet_verifications').select('status').eq('member_id',ctx.member_id).in('status',['verified','blocked']).limit(2));if(!live())return;
  const verified=ctx.member_active===true&&Array.isArray(verification)&&!verification.some(v=>v.status==='blocked')&&(ctx.spendable_balance_verified===true||(Array.isArray(verification)&&verification.length===1&&verification[0]?.status==='verified'));
  if(verified){if(numeric(ctx.credit_ledger_total))balances.credit=money(ctx.credit_ledger_total);if(numeric(ctx.points_ledger_total))balances.points=number(ctx.points_ledger_total);}
+ else if(ctx.member_active===true&&ctx.wallet_entries===0&&Array.isArray(verification)&&!verification.some(v=>v.status==='blocked')){balances.credit=money(0);balances.points=number(0);notice='钱包暂无流水';}
  else{notice='钱包未核验，不可作为可用余额。'+(numeric(ctx.credit_ledger_total)?' 储值账面 '+money(ctx.credit_ledger_total):'')+(numeric(ctx.points_ledger_total)?' · 积分账面 '+number(ctx.points_ledger_total):'');}
  }else{notice=ctx?.member_linked===false?'会员尚未关联，请核对会员身份。':'会员云端接口未连接或无权限。';}
  apply();
  if(Array.isArray(links)&&links.length===1&&links[0].member_id!=null){const es=await read(()=>db().from('nd_pro_beta_member_entitlements').select('*').eq('member_id',links[0].member_id).limit(1000));if(!live())return;if(Array.isArray(es)&&es.length<1000){const active=es.filter(e=>e.is_active===true&&!e.cancelled_at&&(!e.valid_until||Date.parse(e.valid_until)>Date.now())&&(!e.valid_from||Date.parse(e.valid_from)<=Date.now()));const kind=e=>String([e.type,e.entitlement_type,e.benefit_type,e.item_type,e.kind].filter(Boolean).join(' ')).toLowerCase();const left=e=>e.remaining_sessions??e.remaining_quantity??e.balance;const known=active.filter(e=>/voucher|coupon|package|gift|member.?card|membership|annual.?card/.test(kind(e)));if(known.length===active.length){const cards=known.filter(e=>/member.?card|membership|annual.?card/.test(kind(e)));const gifts=known.filter(e=>/gift/.test(kind(e)));const vouchers=known.filter(e=>/voucher|coupon|package/.test(kind(e))&&!/gift|member.?card|membership|annual.?card/.test(kind(e)));balances.cards=number(cards.length);if(gifts.every(e=>numeric(left(e))))balances.gifts=number(gifts.reduce((n,e)=>n+Math.max(0,Number(left(e))),0));if(vouchers.every(e=>numeric(left(e))))balances.vouchers=number(vouchers.reduce((n,e)=>n+Math.max(0,Number(left(e))),0));}}}
- apply();if(live()&&Object.keys(balances).length<6){const retry=document.createElement('button');retry.type='button';retry.className='nd168-wallet-retry';retry.textContent=(notice||'部分钱包数据尚未核实')+' · 重新读取';retry.onclick=()=>window.ndProOpenMemberHome(c.id);panel.after(retry);}
+ apply();if(live()&&['credit','points','cards','vouchers','gifts'].some(k=>!Object.hasOwn(balances,k))){const retry=document.createElement('button');retry.type='button';retry.className='nd168-wallet-retry';retry.textContent=(notice||'部分钱包数据尚未核实')+' · 重新读取';retry.onclick=()=>window.ndProOpenMemberHome(c.id);panel.after(retry);}
 }
 async function loadMemberActivity(id){
  const node=document.getElementById('nmhLiveActivity');if(!node||!db())return;
@@ -43670,7 +43680,11 @@ function renderHome(host){
  </section>`;
  const homeRoot=host.querySelector('.ndp-home');
  const toolsGrid=homeRoot.querySelector('.ndp-quick');
- const catalogKeys=new Set(['catalog','packages','gift_cards','vouchers']);
+ const routeGroups=[
+   {key:'catalog_group',label:tr('Service menu & offers','服务菜单与优惠'),icon:'box',pages:['catalog','packages','gift_cards','vouchers']},
+   {key:'data_group',label:tr('Import & sync','数据导入与同步'),icon:'menu',pages:['imports','sync_center']}
+ ];
+ const groupedPages=new Set(routeGroups.flatMap(group=>group.pages));
  const routes=[...el('ndProSideNav').querySelectorAll('[data-pro-page]')];
  function addRouteTile(key,label,icon,open){
    const tile=document.createElement('button');
@@ -43681,20 +43695,24 @@ function renderHome(host){
    tile.addEventListener('click',open);
  }
  const routeLabel=route=>tr(route.dataset.en||route.textContent,route.dataset.zh||route.textContent);
- const catalogRoutes=routes.filter(route=>catalogKeys.has(route.dataset.proPage));
- if(catalogRoutes.length)addRouteTile('catalog_group',tr('Service menu & offers','服务菜单与优惠'),'box',()=>{
-   host.innerHTML='<section class="ndbs"><header><button type="button" data-back>‹</button><b></b><span></span></header><section class="ndbs-card"></section></section>';
-   host.querySelector('header b').textContent=tr('Service menu & offers','服务菜单与优惠');
-   host.querySelector('[data-back]').onclick=()=>render();
-   const list=host.querySelector('.ndbs-card');
-   for(const route of catalogRoutes){
-     const button=document.createElement('button');button.type='button';button.className='nd-att-branchcard';
-     button.textContent=routeLabel(route);button.onclick=()=>route.click();list.append(button);
-   }
- });
+ for(const group of routeGroups){
+   const members=routes.filter(route=>group.pages.includes(route.dataset.proPage));
+   if(!members.length)continue;
+   addRouteTile(group.key,group.label,group.icon,()=>{
+     host.innerHTML='<section class="ndbs"><header><button type="button" data-back>‹</button><b></b><span></span></header><section class="ndbs-card"></section></section>';
+     host.querySelector('header b').textContent=group.label;
+     host.querySelector('[data-back]').onclick=()=>render();
+     const list=host.querySelector('.ndbs-card');
+     for(const route of members){
+       const button=document.createElement('button');
+       button.type='button';button.className='nd-att-branchcard';
+       button.textContent=routeLabel(route);button.onclick=()=>route.click();list.append(button);
+     }
+   });
+ }
  for(const route of routes){
    const key=route.dataset.proPage;
-   if(catalogKeys.has(key)||['home','customers','appointments','pos','products','staff_rotation'].includes(key)||homeRoot.querySelector('[data-quick="'+key+'"]'))continue;
+   if(groupedPages.has(key)||['home','customers','appointments','pos','products','staff_rotation'].includes(key)||homeRoot.querySelector('[data-quick="'+key+'"]'))continue;
    addRouteTile(key,routeLabel(route),'menu',()=>route.click());
  }
  const legacySettings=el('ndProSettingsNav');
@@ -47418,7 +47436,26 @@ const lookupModal=document.createElement('div');
 lookupModal.id='proRefLookupModal';lookupModal.className='proref-lookup-modal';lookupModal.hidden=true;
 lookupModal.innerHTML=`<section class="proref-lookup-sheet" role="dialog" aria-modal="true" aria-label="会员搜索"><header><button type="button" data-lookup-close aria-label="关闭">×</button><strong>会员</strong><button type="button" data-lookup-add aria-label="注册会员">＋</button></header><div class="proref-lookup-search"><span>⌕</span><input type="search" data-lookup-input autocomplete="off" placeholder="搜索姓名或电话号码"></div><div class="proref-lookup-tabs"><button type="button" data-lookup-tab="customer" class="active">顾客</button><button type="button" data-lookup-tab="employee">员工</button><button type="button" data-lookup-tab="partner">合作</button></div><div class="proref-lookup-list" data-lookup-results></div></section>`;
 document.body.append(lookupModal);
-let lookupTab='customer', lookupStandalone=false;
+let lookupTab='customer', lookupStandalone=false, lookupPage=0, lookupFilter='';
+function lookupPageRows(rows){
+ const key=JSON.stringify([lookupTab,lookupInput.value,lookupStandalone]);
+ if(key!==lookupFilter){lookupPage=0;lookupFilter=key;}
+ const pages=Math.max(1,Math.ceil(rows.length/200));
+ lookupPage=Math.min(lookupPage,pages-1);
+ const nav=lookupModal.querySelector('[data-directory-pages]')||document.createElement('div');
+ nav.dataset.directoryPages='';nav.replaceChildren();lookupResults.after(nav);
+ nav.hidden=pages===1;
+ if(pages>1){
+   for(const [label,delta] of [['上一页',-1],['下一页',1]]){
+     const button=document.createElement('button');button.type='button';button.textContent=label;
+     button.disabled=lookupPage+delta<0||lookupPage+delta>=pages;
+     button.onclick=()=>{lookupPage+=delta;lookupDraw();lookupModal.scrollTop=0;lookupResults.scrollTop=0;};
+     nav.append(button);
+     if(delta===-1)nav.append(document.createTextNode(' '+(lookupPage+1)+' / '+pages+' · '+rows.length+' 位 '));
+   }
+ }
+ return rows.slice(lookupPage*200,(lookupPage+1)*200);
+}
 const lookupInput=lookupModal.querySelector('[data-lookup-input]');
 const lookupResults=lookupModal.querySelector('[data-lookup-results]');
 const lookupClose=()=>{lookupModal.hidden=true;};
@@ -47432,7 +47469,7 @@ function lookupDraw(){
   lookupResults.replaceChildren();
   
   const people=[]; // Member directory uses member records only.
-  const classified=customers.filter(c=>window.nd126Category(c)===lookupTab&&[c.full_name,c.phone,c.email].join(' ').toLowerCase().includes(q));for(const c of classified.slice(0,200)){const card=document.createElement('button');card.type='button';card.className='proref-lookup-card';const name=document.createElement('strong');name.textContent=c.full_name||'—';const phone=document.createElement('span');phone.textContent='会员档案 · '+String(c.phone||'').slice(-4);window.nd151LookupCard(card,c,name,phone);card.onclick=()=>openLookupProfile(c.id);lookupResults.append(card);}
+  const classified=customers.filter(c=>window.nd126Category(c)===lookupTab&&[c.full_name,c.phone,c.email].join(' ').toLowerCase().includes(q));for(const c of lookupPageRows(classified)){const card=document.createElement('button');card.type='button';card.className='proref-lookup-card';const name=document.createElement('strong');name.textContent=c.full_name||'—';const phone=document.createElement('span');phone.textContent='会员档案 · '+String(c.phone||'').slice(-4);window.nd151LookupCard(card,c,name,phone);card.onclick=()=>openLookupProfile(c.id);lookupResults.append(card);}
   void window.nd140Hydrate(lookupResults,db);if(!people.length&&!classified.length){const empty=document.createElement('p');empty.className='proref-lookup-empty';empty.textContent=lookupTab==='partner'?'暂无合作记录':'暂无员工记录';lookupResults.append(empty);}return;
  }
  let matches=customers.filter(c=>(!directory||window.nd126Category(c)==='customer')&&(String(c.full_name||'')+' '+String(c.phone||'')+' '+String(c.email||'')).toLowerCase().includes(q));
@@ -47440,8 +47477,8 @@ function lookupDraw(){
  // Birthday and credit metadata are not available in the appointment's customer query.
  // Do not fabricate these attributes or filter customers using missing fields.
  lookupResults.replaceChildren();
- if(!matches.length&&(!q||q.length<2)){const empty=document.createElement('p');empty.className='proref-lookup-empty';empty.textContent='输入至少两个字符搜索会员，或点击 ＋ 注册';lookupResults.append(empty);return;}
- for(const c of matches.slice(0,200)){
+ if(!matches.length&&(!q||q.length<2)){lookupPageRows(matches);const empty=document.createElement('p');empty.className='proref-lookup-empty';empty.textContent='输入至少两个字符搜索会员，或点击 ＋ 注册';lookupResults.append(empty);return;}
+ for(const c of lookupPageRows(matches)){
   const card=document.createElement('button');card.type='button';card.className='proref-lookup-card';
   const name=document.createElement('strong');name.textContent=c.full_name||'—';
   const phone=document.createElement('span');const raw=String(c.phone||'');phone.textContent=raw.length>4?'••••••'+raw.slice(-4):(raw||'无电话号码');
@@ -56121,13 +56158,13 @@ window.ndV111MemberReferral=async(root,c,db)=>{
   const id=ctx.data.member_id;
   const [up,staff,down]=await Promise.all([
    db.from('nd_pro_beta_member_referrals').select('person:nd_pro_beta_member_master!nd_pro_beta_member_referrals_referrer_member_id_fkey(full_name)').eq('referred_member_id',id).maybeSingle(),
-   db.from('nd_pro_beta_staff_referrals').select('person:employees!nd_pro_beta_staff_referrals_referrer_employee_id_fkey(name)').eq('referred_member_id',id).maybeSingle(),
+   db.rpc('ndacc_member_staff_referrer',{p_customer_id:c.id}),
    db.from('nd_pro_beta_member_referrals').select('person:nd_pro_beta_member_master!nd_pro_beta_member_referrals_referred_member_id_fkey(full_name)',{count:'exact'}).eq('referrer_member_id',id).order('created_at',{ascending:false}).limit(100)
   ]);
   if(up.error||staff.error||down.error)throw Error('读取失败');
   if(!root.isConnected)return;
   root.replaceChildren(el('h4','推荐人'));
-  root.append(el('p',up.data&&staff.data?'推荐关系需要核对':up.data?'会员 · '+(up.data.person?.full_name||'姓名不可见'):staff.data?'员工 · '+(staff.data.person?.name||'姓名不可见'):'暂无已绑定推荐人'));
+  root.append(el('p',up.data&&staff.data?'推荐关系需要核对':up.data?'会员 · '+(up.data.person?.full_name||'姓名不可见'):staff.data?'员工 · '+(staff.data):'暂无已绑定推荐人'));
   root.append(el('h4','推荐的会员 · '+down.count));
   for(const row of down.data)root.append(el('p',row.person?.full_name||'姓名不可见'));
   if(!down.data.length)root.append(el('p','暂无推荐记录'));
