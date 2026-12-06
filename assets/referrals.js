@@ -158,6 +158,30 @@
     box.append(action('查看账户 · '+a.people.length+' 人',()=>accountDetail(box,a,res.kind,()=>{box.remove();profileAccount(host,id,db).catch(e=>showError(host,e,()=>profileAccount(host,id,db)));})));
     return res.kind;
   }
+  const home=document.getElementById('nmhContent');
+  async function updateMemberMetric(){
+    const metric=Array.from(home.querySelectorAll('.nmh-rich-metric')).find(el=>el.querySelector('small')?.textContent==='推荐金');
+    if(!metric||metric.dataset.inviteAccount)return;
+    metric.dataset.inviteAccount='1';
+    const label=metric.querySelector('small'),value=metric.querySelector('b');
+    const customerId=home.querySelector('.nmh-person [data-nd140-member]')?.dataset.nd140Member;
+    value.textContent='—';
+    metric.onclick=()=>home.querySelector('[data-nmh-tool="推荐"],[data-nmh-tool="用户推荐"]')?.click();
+    if(!customerId||!window.salaryDb)return;
+    try{
+      const db=window.salaryDb;
+      const ctx=await read(db.rpc('nd_pro_beta_customer_context',{p_customer_id:customerId}));
+      if(!ctx?.member_linked||!ctx.member_id||String(ctx.customer_id)!==customerId)return;
+      const account=await read(db.rpc('ndacc_invite_accounts',{p_kind:'CUSTOMER',p_profile:ctx.member_id}));
+      if(!metric.isConnected)return;
+      label.textContent=accountTitle(account.kind);
+      value.textContent=account.unlinked?'待关联':money(account.accounts[0].total-account.accounts[0].paid);
+    }catch{if(metric.isConnected)value.textContent='暂未读取';}
+  }
+  if(home){
+    new MutationObserver(updateMemberMetric).observe(home,{childList:true,subtree:true});
+    updateMemberMetric();
+  }
   const originalAdmin=window.nd186ReferralAdmin;
   window.nd186ReferralAdmin=(root,db,options={})=>{
     if(options.alertOnly)return originalAdmin(root,db,options);
