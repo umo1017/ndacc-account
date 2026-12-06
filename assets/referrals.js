@@ -56,15 +56,18 @@
     const input=node('input'),list=node('div');
     input.type='search'; input.placeholder='搜索会员姓名或会员代码';
     box.replaceChildren(input,list,action('取消',reload));
-    let seq=0, submitting=false;
+    list.className='ref-member-directory';
+    let seq=0, submitting=false, directory;
     async function search(){
       const n=++seq, q=input.value.trim().replace(/[^\p{L}\p{N} -]/gu,'');
       list.replaceChildren();
-      if(!q)return;
       try {
-        const data=await read(db.from(memberTable).select(person).eq('is_active',true).neq('id',id)
-          .or('full_name.ilike.%'+q+'%,member_code.ilike.%'+q+'%').order('full_name').limit(25));
+        list.textContent='读取会员名单…';
+        directory??=pages((start,size)=>read(db.from(memberTable).select(person).eq('is_active',true).neq('id',id).order('full_name').order('id').range(start,start+size-1)),500).catch(e=>{directory=null;throw e});
+        const all=await directory;
+        const data=all.filter(p=>name(p).toLowerCase().includes(q.toLowerCase()));
         if(n!==seq)return;
+        list.replaceChildren();
         for(const p of data) list.append(action(name(p),async()=>{
           if(submitting || n!==seq)return;
           const homeBranch=document.querySelector('[data-nd132-branch]')?.textContent.trim().replace(/\s*⌄$/, '').trim();
@@ -86,7 +89,7 @@
         if(!data.length)list.append(node('p','没有匹配会员'));
       }catch(e){if(n===seq)showError(list,e,search);}
     }
-    input.oninput=search;input.focus();
+    input.oninput=search;void search();
   }
   let balanceEntry=null;
   window.ndV111MemberReferral=async (root,c,db)=>{
@@ -117,6 +120,12 @@
           const account=res.accounts[0];
           if(!account){content.textContent='暂无邀请账户';return;}
           accountDetail(content,account,res.kind);
+          const summary=content.querySelector('h4');
+          if(summary){
+            const source=await read(db.from(links).select(join('referrer_member_id')).eq('referred_member_id',id).maybeSingle());
+            const referrer=source?.person?.full_name||ctx.referrer_name||await read(db.rpc('ndacc_member_staff_referrer',{p_customer_id:c.id}));
+            summary.after(node('small','推荐人　'+(referrer||'暂无')));
+          }
           if(res.kind!=='STAFF'){
             const add=node('div');content.append(add);
             add.append(action('＋ 添加推荐的人',()=>picker(add,c,id,db,reload,true)));
@@ -146,26 +155,35 @@
   function accountDetail(host,a,kind,back){
     host.replaceChildren();
     if(back)host.append(action('‹ 推荐账户',back));
-    const card=section(host,a.name);
-    card.append(node('small',accountTitle(kind)+'余额'),node('strong',a.owner==null?'待关联':money(a.total-a.paid),'invite-balance'),
-      node('p','累计 '+money(a.total)+'　·　已转出 '+money(a.paid)));
-    const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
-    const todayTotal=a.ledger.filter(row=>row.day===today).reduce((sum,row)=>sum+Math.round(Number(row.amount)*100),0)/100;
-    card.append(node('small','今日营业日邀请金 '+money(todayTotal)));
-    const people=section(host,'推荐的人 · '+a.people.length);
-    for(const person of a.people)people.append(node('p',person||'未命名'));
-    if(!a.people.length)people.append(node('small','暂无推荐'));
-    const ledger=section(host,'邀请金流水');
+    const members=new Map((a.invitees||[]).map(p=>[p.key,{name:p.name,rows:[],cents:0}]));
     for(const row of a.ledger){
-      const line=node('article',null,'invite-line');
-      line.append(node('strong',row.person||'顾客'),node('span','＋'+money(row.amount)),node('small',row.day));
-      for(const item of row.items||[]){
-        line.append(node('p',(item.item_name||'项目')+'　'+money(item.actual_amount)+'　·　邀请金 '+money(item.commission_amount)));
-      }
-      ledger.append(line);
+      const key=row.member_key||'record:'+row.id;
+      if(!members.has(key))members.set(key,{name:row.person,rows:[],cents:0});
+      const m=members.get(key);m.rows.push(row);m.cents+=Math.round(Number(row.amount)*100);
     }
-    for(const row of a.payments)ledger.append(node('p',row.paid_at.slice(0,10)+(row.reference?.startsWith('payroll:')?'　转入 14 号工资　':'　已发　')+money(row.amount)));
-    if(!a.ledger.length&&!a.payments.length)ledger.append(node('small','暂无流水'));
+    const card=section(host,a.name);
+    const list=node('div');list.hidden=!back;
+    const toggle=action('推荐 '+members.size+' 人　·　累计 '+money(a.total)+'　›',()=>{
+      list.hidden=!list.hidden;toggle.setAttribute('aria-expanded',String(!list.hidden));
+    });
+    toggle.setAttribute('aria-expanded',String(!list.hidden));card.append(toggle,list);
+    for(const member of members.values()){
+      const line=node('div',null,'ref-person-line'),entries=node('div');
+      entries.hidden=true;
+      const amount=action(money(member.cents/100),()=>{
+        entries.hidden=!entries.hidden;amount.setAttribute('aria-expanded',String(!entries.hidden));
+      });
+      amount.setAttribute('aria-expanded','false');
+      line.append(node('strong',member.name||'未命名'),amount);list.append(line,entries);
+      for(const r of member.rows){
+        entries.append(node('strong',r.day+'　＋'+money(r.amount)));
+        for(const item of r.items||[])entries.append(node('p',(item.item_name||'项目')+'　实收 '+money(item.actual_amount)+'　邀请金 '+money(item.commission_amount)));
+      }
+      if(!member.rows.length)entries.append(node('small','暂无邀请金流水'));
+    }
+    if(!members.size)list.append(node('small','暂无推荐'));
+    if(a.payments.length){const history=node('details');history.append(node('summary','转出记录'));for(const row of a.payments)history.append(node('p',row.paid_at.slice(0,10)+'　'+money(row.amount)));list.append(history);}
+
   }
   function employeeLink(host,customerId,db,reload){
     const controls=node('div');host.append(controls);
@@ -240,7 +258,7 @@
     draw();
   };
   const style=node('style');
-  style.textContent='.ref-profile-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;border-radius:14px;background:#eee8df}.member-referral-sheet .ref-profile-tabs button{width:100%;text-align:center;border:0;border-radius:10px;background:transparent;color:#594735}.member-referral-sheet .ref-profile-tabs button[aria-pressed=true]{background:#66503e;color:white}.invite-list{display:grid;gap:8px}.nd-ref-sheet .invite-account{display:grid!important;grid-template-columns:minmax(0,1fr) auto 12px;align-items:center;gap:12px;width:100%;padding:14px!important;border:1px solid #e5ddd2;border-radius:15px;background:#fffdf9;color:#534637;text-align:left}.invite-account span{min-width:0}.invite-account span:nth-child(2){text-align:right}.invite-account strong,.invite-account small,.invite-balance{display:block;overflow-wrap:anywhere}.invite-account small,.invite-line small{color:#766c61;font-size:12px}.invite-balance{font-size:24px;font-variant-numeric:tabular-nums}.invite-line{display:grid;grid-template-columns:1fr auto;gap:4px;padding:10px 0;border-bottom:1px solid #e7e0d7}.invite-line p,.invite-line small{grid-column:1/-1;margin:0}';
+  style.textContent='.ref-member-directory{max-height:45dvh;overflow:auto;display:grid;overscroll-behavior:contain}.ref-person-line{display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid #e7e0d7}.ref-person-line button{font-variant-numeric:tabular-nums}.nd-ref-sheet [hidden]{display:none!important}.ref-profile-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px;border-radius:14px;background:#eee8df}.member-referral-sheet .ref-profile-tabs button{width:100%;text-align:center;border:0;border-radius:10px;background:transparent;color:#594735}.member-referral-sheet .ref-profile-tabs button[aria-pressed=true]{background:#66503e;color:white}.invite-list{display:grid;gap:8px}.nd-ref-sheet .invite-account{display:grid!important;grid-template-columns:minmax(0,1fr) auto 12px;align-items:center;gap:12px;width:100%;padding:14px!important;border:1px solid #e5ddd2;border-radius:15px;background:#fffdf9;color:#534637;text-align:left}.invite-account span{min-width:0}.invite-account span:nth-child(2){text-align:right}.invite-account strong,.invite-account small,.invite-balance{display:block;overflow-wrap:anywhere}.invite-account small,.invite-line small{color:#766c61;font-size:12px}.invite-balance{font-size:24px;font-variant-numeric:tabular-nums}.invite-line{display:grid;grid-template-columns:1fr auto;gap:4px;padding:10px 0;border-bottom:1px solid #e7e0d7}.invite-line p,.invite-line small{grid-column:1/-1;margin:0}';
   document.head.append(style);
 
 })();
