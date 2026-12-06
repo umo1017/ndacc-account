@@ -48,7 +48,17 @@
   }
   function form(){start(true);let person,item;const items=[];const id=crypto.randomUUID();
    if(kind==='quote')picker('搜索会员','nd_pro_beta_member_master','id,full_name,member_code','full_name',x=>person=x,q=>q.eq('is_active',true));
-   else picker('搜索会员','nd_pro_beta_customers','id,full_name','full_name',x=>person=x);
+   else {
+    let preview;
+    picker('搜索会员','nd_pro_beta_customers','id,full_name','full_name',async x=>{
+     person=x;if(!preview)return;preview.textContent='';
+     if(!x)return;
+     try{const a=await read(db().from('nd_pro_beta_customer_profiles').select('address_line1,address_line2,postcode,city,state,country').eq('customer_id',x.id).maybeSingle());
+      if(person?.id===x.id)preview.textContent=a?.address_line1?[a.address_line1,a.address_line2,a.postcode,a.city,a.state,a.country].filter(Boolean).join(' '):'请先在会员资料卡填写配送地址';
+     }catch(e){if(person?.id===x.id)preview.textContent=e.message}
+    });
+    if(kind==='delivery')preview=element('p','',body);
+   }
    const walk=kind==='wait'?input('或填写到店顾客姓名'):null;
    if(kind==='quote'){
     picker('搜索项目','nd_pro_beta_catalog_items','id,name,price','name',x=>item=x,q=>q.eq('is_active',true));
