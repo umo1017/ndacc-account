@@ -50,12 +50,10 @@
   function showError(box,e,retry) {
     box.replaceChildren(node('p','读取或保存失败 · '+e.message),action('重新读取',retry));
   }
-  function picker(box,c,id,db,reload) {
-    const input=node('input'), branch=node('select'), list=node('div');
+  function picker(box,c,id,db,reload,outgoing=false) {
+    const input=node('input'),list=node('div');
     input.type='search'; input.placeholder='搜索会员姓名或会员代码';
-    branch.setAttribute('aria-label','申请分行');
-    for(const text of ['选择申请分行','Eco Botanic','Nusa Bestari']) branch.add(new Option(text,text));
-    box.replaceChildren(input,branch,list);
+    box.replaceChildren(input,list,action('取消',reload));
     let seq=0;
     async function search(){
       const n=++seq, q=input.value.trim().replace(/[^\p{L}\p{N} -]/gu,'');
@@ -66,9 +64,15 @@
           .or('full_name.ilike.%'+q+'%,member_code.ilike.%'+q+'%').order('full_name').limit(25));
         if(n!==seq)return;
         for(const p of data) list.append(action(name(p),async()=>{
-          if(branch.selectedIndex===0){branch.focus();return;}
-          if(!confirm('提交 '+name(p)+' 为 '+c.full_name+' 的推荐人，交由另一分行审核？'))return;
-          try{await read(db.rpc('ndacc_propose_member_referral',{p_customer:c.id,p_referrer:p.id,p_branch:branch.value}));reload();}
+          const branch=localStorage.getItem('ndBetaHomeBranchV132')||'Eco Botanic';
+          if(!['Eco Botanic','Nusa Bestari'].includes(branch)){showError(box,Error('请从当前门店主页进入会员资料'),reload);return;}
+          const from=outgoing?c.full_name:name(p),to=outgoing?name(p):c.full_name;
+          if(!confirm('提交 '+from+' 为 '+to+' 的固定推荐人，交由另一分行审核？'))return;
+          try{
+            const rpc=outgoing?'ndacc_propose_referred_member':'ndacc_propose_member_referral';
+            await read(db.rpc(rpc,{p_customer:c.id,[outgoing?'p_referred':'p_referrer']:p.id,p_branch:branch}));
+            reload();
+          }
           catch(e){showError(box,e,reload);}
         }));
         if(!data.length)list.append(node('p','没有匹配会员'));
@@ -77,29 +81,36 @@
     input.oninput=search;input.focus();
   }
   window.ndV111MemberReferral=async (root,c,db)=>{
-    const ui=node('div',null,'nd-ref-sheet');root.replaceChildren(ui);
+    const ui=node('div',null,'nd-ref-sheet');ui.classList.add('member-referral-sheet');root.replaceChildren(ui);
     const reload=()=>window.ndV111MemberReferral(root,c,db);
     ui.textContent='读取中…';
     try{
       const ctx=await read(db.rpc('nd_pro_beta_customer_context',{p_customer_id:c.id}));
       if(ctx?.member_linked!==true||!ctx.member_id||String(ctx.customer_id)!==String(c.id)){ui.textContent='此资料尚未关联会员账户';return;}
       const id=ctx.member_id;
-      const [up,staff,pending,down]=await Promise.all([
+      const [up,staff,pending,down,waiting]=await Promise.all([
         read(db.from(links).select('created_at,'+join('referrer_member_id')).eq('referred_member_id',id).maybeSingle()),
         read(db.rpc('ndacc_member_staff_referrer',{p_customer_id:c.id})),
-        read(db.from(requests).select('id').eq('referred',id).eq('status','pending').maybeSingle()),
-        tableRows(()=>db.from(links).select(join('referred_member_id')).eq('referrer_member_id',id).order('id'))
+        read(db.from(requests).select('id,source:'+memberTable+'!referrer('+person+')').eq('referred',id).eq('status','pending').maybeSingle()),
+        tableRows(()=>db.from(links).select(join('referred_member_id')).eq('referrer_member_id',id).order('id')),
+        tableRows(()=>db.from(requests).select('id,person:'+memberTable+'!referred('+person+')').eq('referrer',id).eq('status','pending').order('id'))
       ]);
       ui.replaceChildren();const ref=section(ui,'推荐人');
       if(up||staff){
         ref.append(node('strong',up?name(up.person):staff));
         if(up?.created_at)ref.append(node('small','自 '+up.created_at.slice(0,10)));
         rules(section(ui,'邀请佣金类别'),!!staff);
-      }else if(pending)ref.append(node('p','推荐人申请待审核'));
+      }else if(pending)ref.append(node('p',name(pending.source)+' · 待审核'));
       else ref.append(action('＋ 添加 '+c.full_name+' 的推荐人',()=>picker(ref,c,id,db,reload)));
-      const group=section(ui,c.full_name+' 推荐的人（'+down.length+'）');
+      const approved=new Set(down.map(x=>String(x.person?.id)));
+      const awaiting=waiting.filter(x=>!approved.has(String(x.person?.id)));
+      const group=section(ui,c.full_name+' 推荐的人（'+(down.length+awaiting.length)+'）');
+      const add=node('div');group.append(add);
+      add.append(action('＋ 添加推荐的人',()=>picker(add,c,id,db,reload,true)));
       for(const row of down)group.append(node('p',name(row.person)));
-      if(!down.length)group.append(node('p','暂无推荐','ref-empty'));
+      for(const row of awaiting)group.append(node('p',name(row.person)+' · 待审核'));
+      if(!down.length&&!awaiting.length)group.append(node('p','暂无推荐','ref-empty'));
+
     }catch(e){showError(ui,e,reload);}
   };
   const originalAdmin=window.nd186ReferralAdmin;
@@ -177,3 +188,5 @@
     draw();
   };
 })();
+
+(()=>{const css=document.createElement('style');css.textContent='dialog.nd-member-quick:has(.member-referral-sheet){margin:auto auto 0;width:min(100%,600px);max-width:100%;height:92dvh;max-height:92dvh;box-sizing:border-box;border-radius:24px 24px 0 0;background:#f5f2ee}dialog.nd-member-quick:has(.member-referral-sheet)>header{position:relative;display:flex;align-items:center;justify-content:center;min-height:48px}dialog.nd-member-quick:has(.member-referral-sheet)>header button{position:absolute;left:0;right:auto}.member-referral-sheet .ref-section>p{overflow-wrap:anywhere}.member-referral-sheet .ref-section{border-radius:18px;padding:16px;background:#fff;margin:12px 0}.member-referral-sheet .ref-section h4{margin:0 0 10px}.member-referral-sheet button{min-height:42px;text-align:left;border-radius:12px}.member-referral-sheet .ref-empty{text-align:center;padding:18px;color:#776e65}';document.head.append(css)})();
