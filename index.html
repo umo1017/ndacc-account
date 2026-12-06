@@ -43670,21 +43670,35 @@ function renderHome(host){
  </section>`;
  const homeRoot=host.querySelector('.ndp-home');
  const toolsGrid=homeRoot.querySelector('.ndp-quick');
- for(const route of el('ndProSideNav').querySelectorAll('[data-pro-page]')){
-   const key=route.dataset.proPage;
-   if(['home','customers','appointments','pos','staff_rotation'].includes(key)||homeRoot.querySelector('[data-quick="'+key+'"]'))continue;
+ const catalogKeys=new Set(['catalog','packages','gift_cards','vouchers']);
+ const routes=[...el('ndProSideNav').querySelectorAll('[data-pro-page]')];
+ function addRouteTile(key,label,icon,open){
    const tile=document.createElement('button');
-   tile.type='button';tile.className='ndp-tool';
-   const label=document.createElement('strong');
-   label.textContent=tr(route.dataset.en||route.textContent,route.dataset.zh||route.textContent);
-   tile.innerHTML='<span class="ndp-icon">'+ico('menu')+'</span>';
-   tile.append(label);tile.onclick=()=>route.click();toolsGrid.append(tile);
+   tile.type='button';tile.className='ndp-tool';tile.dataset.quick='route_'+key;
+   tile.innerHTML='<span class="ndp-icon">'+ico(icon)+'</span>';
+   const title=document.createElement('strong');title.textContent=label;
+   tile.append(title);toolsGrid.append(tile);
+   tile.addEventListener('click',open);
+ }
+ const routeLabel=route=>tr(route.dataset.en||route.textContent,route.dataset.zh||route.textContent);
+ const catalogRoutes=routes.filter(route=>catalogKeys.has(route.dataset.proPage));
+ if(catalogRoutes.length)addRouteTile('catalog_group',tr('Service menu & offers','服务菜单与优惠'),'box',()=>{
+   host.innerHTML='<section class="ndbs"><header><button type="button" data-back>‹</button><b></b><span></span></header><section class="ndbs-card"></section></section>';
+   host.querySelector('header b').textContent=tr('Service menu & offers','服务菜单与优惠');
+   host.querySelector('[data-back]').onclick=()=>render();
+   const list=host.querySelector('.ndbs-card');
+   for(const route of catalogRoutes){
+     const button=document.createElement('button');button.type='button';button.className='nd-att-branchcard';
+     button.textContent=routeLabel(route);button.onclick=()=>route.click();list.append(button);
+   }
+ });
+ for(const route of routes){
+   const key=route.dataset.proPage;
+   if(catalogKeys.has(key)||['home','customers','appointments','pos','products','staff_rotation'].includes(key)||homeRoot.querySelector('[data-quick="'+key+'"]'))continue;
+   addRouteTile(key,routeLabel(route),'menu',()=>route.click());
  }
  const legacySettings=el('ndProSettingsNav');
- if(legacySettings){
-   const tile=document.createElement('button');tile.type='button';tile.className='ndp-tool';
-   tile.textContent=tr('System settings','系统设置');tile.onclick=()=>legacySettings.click();toolsGrid.append(tile);
- }
+ if(legacySettings)addRouteTile('settings',tr('System settings','系统设置'),'settings',()=>legacySettings.click());
 
  const languageButton=el('nd132Language');if(languageButton)homeRoot.querySelector('.ndp-herohead').append(languageButton);
  homeRoot.querySelector('[data-nd132-branch]').onclick=()=>nd132Menu('branch');
@@ -43729,7 +43743,7 @@ function renderHome(host){
  }
  if(window.__ndPremiumHomeTimer)clearInterval(window.__ndPremiumHomeTimer);
  void refreshHome();window.__ndPremiumHomeTimer=setInterval(()=>{if(!homeRoot.isConnected||!page.classList.contains('nd-pro-shown')||active!=='home'){clearInterval(window.__ndPremiumHomeTimer);window.__ndPremiumHomeTimer=null;return;}void refreshHome();},45000);
- host.querySelectorAll('[data-quick]').forEach(btn=>btn.onclick=()=>{
+ host.querySelectorAll('[data-quick]:not([data-quick^="route_"])').forEach(btn=>btn.onclick=()=>{
   const key=btn.dataset.quick;
   if(key==='daily_report'){ndReportDate=branchWindow(homeBranch==='all'?'Eco Botanic':homeBranch).day;active='daily_report';render();return;}
   if(key==='attendance_v104'){
