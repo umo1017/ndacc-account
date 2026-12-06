@@ -98,3 +98,55 @@
  }`;
  document.head.append(style);
 })();
+
+(()=>{
+ const catalogue={"1972755": ["OPENING PROMO-TOPUP RM1,000 FREE RM500", "开业分期", "分期"], "1972754": ["OPENING PROMO-TOPUP RM3,000 FREE RM2,000", "开业分期", "分期"], "1972753": ["OPENING PROMO-TOPUP RM5,000 FREE RM3,000", "开业分期", "分期"], "1972752": ["OPENING PROMO-TOPUP RM50,000 FREE RM50,000", "开业分期", "分期"], "1972751": ["OPENING PROMO-TOPUP RM10,000 FREE RM5,000", "开业分期", "分期"], "1972750": ["NEW YEAR-TOPUP RM3,000 FREE RM2,000", "节日分期", "分期"], "1972749": ["NEW YEAR-TOPUP RM1,000 FREE RM500", "节日分期", "分期"], "1972748": ["NEW YEAR-TOPUP RM500 FREE RM100", "节日分期", "分期"], "1972747": ["CHRISTMAS-TOPUP RM3,000 FREE RM2,000", "节日分期", "分期"], "1972746": ["CHRISTMAS-TOPUP RM1,000 FREE RM500", "节日分期", "分期"], "1972745": ["CHRISTMAS-TOPUP RM500 FREE RM100", "节日分期", "分期"], "1972744": ["SPECIAL PROMO-TOPUP RM2,000 FREE RM500", "优惠分期", "分期"], "1972743": ["SPECIAL PROMO-TOPUP RM1,000 FREE RM300", "优惠分期", "分期"], "1972742": ["SPECIAL PROMO-TOPUP RM500 FREE RM50", "优惠分期", "分期"], "1972741": ["TOP UP RM10,000 FREE RM2,500", "正常分期", "分期"], "1972740": ["TOP UP RM5,000 FREE RM1,000", "正常分期", "分期"], "1972739": ["TOP UP RM3,000 FREE RM500", "正常分期", "分期"], "1972738": ["TOP UP RM2,000 FREE RM250", "正常分期", "分期"], "1972737": ["TOP UP RM1,000 FREE RM100", "正常分期", "分期"], "1972736": ["OPENING PROMO-TOPUP RM1,000 FREE RM500", "开业", "普通"], "1972735": ["OPENING PROMO-TOPUP RM3,000 FREE RM2,000", "开业", "普通"], "1972734": ["NEW YEAR-TOPUP RM500 FREE RM100", "节日", "普通"], "1972733": ["CHRISTMAS-TOPUP RM500 FREE RM100", "节日", "普通"], "1972732": ["SPECIAL PROMO-TOPUP RM2,000 FREE RM500", "优惠", "普通"], "1972731": ["SPECIAL PROMO-TOPUP RM1,000 FREE RM300", "优惠", "普通"], "1972730": ["SPECIAL PROMO-TOPUP RM500 FREE RM50", "优惠", "普通"], "1972729": ["OPENING PROMO-TOPUP RM5,000 FREE RM3,000", "开业", "普通"], "1972728": ["OPENING PROMO-TOPUP RM50,000 FREE RM50,000", "开业", "普通"], "1972727": ["OPENING PROMO-TOPUP RM10,000 FREE RM5,000", "开业", "普通"], "1972726": ["NEW YEAR-TOPUP RM3,000 FREE RM2,000", "节日", "普通"], "1972725": ["NEW YEAR-TOPUP RM1,000 FREE RM500", "节日", "普通"], "1972724": ["CHRISTMAS-TOPUP RM3,000 FREE RM2,000", "节日", "普通"], "1972723": ["CHRISTMAS-TOPUP RM1,000 FREE RM500", "节日", "普通"], "1972721": ["TOP UP RM10,000 FREE RM2,500", "正常", "普通"], "1972720": ["TOP UP RM5,000 FREE RM1,000", "正常", "普通"], "1972719": ["TOP UP RM3,000 FREE RM500", "正常", "普通"], "1972718": ["TOP UP RM2,000 FREE RM250", "正常", "普通"], "1967454": ["TOP UP RM1,000 FREE RM100", "正常", "普通"]};
+ function campaign(name,folder){
+  for(const [pattern,label] of [[/圣诞|聖誕|christmas/i,'圣诞活动'],[/新年|春节|new year/i,'新年活动'],[/开业|opening/i,'开业活动'],[/中秋|mid.autumn/i,'中秋活动'],[/促销|优惠|special promo/i,'优惠活动']]){
+   if(pattern.test(name+' '+folder))return label;
+  }
+  return /正常|普通|top\s*up/i.test(folder+' '+name)?'常规储值':folder||'其他储值';
+ }
+ function organize(panel){
+  const groups=new Map();
+  for(const b of panel.querySelectorAll('[data-sale-add]')){
+   const id=b.dataset.saleAdd,meta=catalogue[id.replace(/^csv:recharge:/,'')];
+   const title=meta?campaign(meta[0],meta[1]):id==='nd:credit:custom'?'自定义充值':'其他储值';
+   if(!groups.has(title))groups.set(title,new Map());
+   const offers=groups.get(title),info=b.querySelector('.nd-sale-product-info');
+   const key=meta?[info?.querySelector('strong')?.textContent,info?.querySelector('small')?.textContent].join('|'):id;
+   if(!offers.has(key))offers.set(key,[]);
+   offers.get(key).push({b,meta});
+  }
+  const result=document.createDocumentFragment();
+  for(const [title,offers] of groups){
+   const section=document.createElement('section');section.className=panel.className;section.dataset.creditCampaign=title;
+   const h=document.createElement('h4');h.textContent=title;section.append(h);
+   const row=document.createElement('div');row.className='nd-product-series-row';section.append(row);
+   for(const entries of offers.values()){
+    if(entries.length===1){row.append(entries[0].b);continue;}
+    const group=document.createElement('details'),summary=document.createElement('summary');
+    summary.textContent=entries[0].b.querySelector('strong').textContent+' · '+entries[0].b.querySelector('small').textContent;
+    group.append(summary);row.append(group);
+    for(const {b,meta} of entries){
+     const info=b.querySelector('.nd-sale-product-info');info.textContent=meta[2];
+     b.setAttribute('aria-label',summary.textContent+' · '+meta[2]);group.append(b);
+    }
+   }
+   result.append(section);
+  }
+  if(groups.size)panel.replaceWith(result);
+ }
+ function refresh(){
+  const modal=document.getElementById('ndProAppointmentSale');if(!modal)return;
+  for(const field of modal.querySelectorAll('.nd41-detail > .nd41-field')){
+   if(field.firstElementChild?.textContent==='兑换方式')field.remove();
+  }
+  for(const panel of modal.querySelectorAll('.nd-sale-products .nd-product-series:not([data-credit-campaign])')){
+   if(panel.querySelector('h4')?.textContent==='CREDIT · 充值方案')organize(panel);
+  }
+ }
+ const style=document.createElement('style');
+ style.textContent='@layer ndItemDetail{#ndProAppointmentSale .nd41-detail :is(.nd46-discount,.nd46-fees,[data-nd41-action$=":divide"]){display:none!important}#ndProAppointmentSale [data-credit-campaign]{grid-column:1/-1;width:100%}#ndProAppointmentSale [data-credit-campaign] details{background:#fffdfa;border:1px solid #ded2c2;padding:12px;border-radius:12px;flex:0 0 auto}#ndProAppointmentSale [data-credit-campaign] summary{cursor:pointer;font-weight:650}#ndProAppointmentSale [data-credit-campaign] details button{min-height:36px!important;height:auto!important;margin-top:5px}}';document.head.append(style);
+ new MutationObserver(changes=>{if(changes.some(c=>c.target.closest?.('#ndProAppointmentSale')||Array.from(c.addedNodes).some(n=>n.id==='ndProAppointmentSale')))refresh()}).observe(document.body,{childList:true,subtree:true});refresh();
+})();
