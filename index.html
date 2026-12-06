@@ -24552,15 +24552,17 @@ let ndLiveSyncTimer=null;
 let ndLiveSyncBusy=false;
 let ndHiddenAt=0;
 
-let ndPendingTables=new Set();
+const ndPendingTables=new Set();
 function ndQueueLiveRefresh(table){
   if(table) ndPendingTables.add(table);
-  clearTimeout(ndLiveSyncTimer);
+  if(document.hidden || ndLiveSyncBusy || ndLiveSyncTimer!==null) return;
   ndLiveSyncTimer=setTimeout(async()=>{
-    if(document.hidden) return;
+    ndLiveSyncTimer=null;
+    if(document.hidden || ndLiveSyncBusy) return;
     const tables=[...ndPendingTables];
     ndPendingTables.clear();
     await ndRefreshVisibleData(tables);
+    if(ndPendingTables.size) ndQueueLiveRefresh();
   },1200);
 }
 
@@ -24700,16 +24702,20 @@ document.addEventListener("visibilitychange",()=>{
     return;
   }
   ndStartLiveSync();
-  // Only re-query after the app was in background for 15+ seconds.
-  if(ndHiddenAt && Date.now()-ndHiddenAt>15000){
-    ndQueueLiveRefresh(
-      (window.activeMainPage==="roster") ? "monthly_roster_day_assignments" :
-      (window.activeMainPage==="salary"||window.activeMainPage==="settings") ? "employees" :
-      "daily_settlements"
-    );
-  }
+  if(ndHiddenAt) ndRefreshCurrentDevicePage();
   ndHiddenAt=0;
 });
+function ndRefreshCurrentDevicePage(){
+  if(document.hidden || !window.salaryDb) return;
+  const table={daily:'daily_settlements',salary:'employees',settings:'employees',
+    roster:'roster_outlet_settings',settlement:'settlement_monthly_expenses'}[window.activeMainPage||'daily'];
+  if(table) ndQueueLiveRefresh(table);
+  else if(ndPendingTables.size) ndQueueLiveRefresh();
+}
+setInterval(()=>{
+  if(window.activeMainPage!=='settings' && !document.querySelector('dialog[open],.modal.open') &&
+     !document.activeElement?.matches('input,textarea,select,[contenteditable=true]')) ndRefreshCurrentDevicePage();
+},60000);
 </script>
 <script>
 try{
@@ -40079,14 +40085,49 @@ document.addEventListener('click',event=>{
  const state={staffAbilities:{},customers:{},traitCatalog:[],staffList:[],feedback:[],recordsFeedback:[],recordsReady:false,feedbackReady:false,ready:false,error:''};
  const client=()=>window.salaryDb;
  function merge(rows){state.staffAbilities={};state.customers={};state.traitCatalog=[];for(const row of rows||[]){const data=row.payload||{};if(row.scope==='staff')state.staffAbilities[String(row.entity_id)]=data.abilities||{};if(row.scope==='customer'&&row.entity_id==='__global_trait_catalog__')state.traitCatalog=Array.isArray(data.options)?data.options:[];else if(row.scope==='customer')state.customers[String(row.entity_id)]={...data,fixed:Array.isArray(data.fixed)?data.fixed:[],blacklist:Array.isArray(data.blacklist)?data.blacklist:[],traits:Array.isArray(data.traits)?data.traits:[]};}}
- async function loadAll(){const db=client();if(!db)throw Error('请先登录数据库');const r=await db.from('nd_pro_beta_auto_preferences').select('scope,entity_id,payload');if(r.error){state.ready=false;state.error=r.error.message;throw Error('AUTO 跨设备同步表尚未启用：'+r.error.message);}merge(r.data);state.ready=true;state.error='';await loadFeedback();}
+ async function loadAll(){const db=client();if(!db)throw Error('请先登录数据库');const r=await db.from('nd_pro_beta_auto_preferences').select('scope,entity_id,payload');if(r.error){state.ready=false;state.error=r.error.message;throw Error('AUTO 跨设备同步表尚未启用：'+r.error.message);}merge(r.data);state.ready=true;state.error='';await importRotationSettings();await loadFeedback();}
+ async function importRotationSettings(){
+  const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'{}')||{}}catch(_){return {}}};
+  for(const [key,field] of [['nd_pro_staff_auto_participation_v1','autoEnabled'],['nd_pro_staff_service_exclusions_v1','exclusions'],['nd_pro_calendar_hidden_staff_v1','calendarVisible']]){
+   for(const [id,value] of Object.entries(read(key))){
+    if(state.staffAbilities[id]?.[field]!==undefined)continue;
+    await edit('staff',id,old=>({...old,abilities:{[field]:field==='calendarVisible'?!value:value,...old.abilities}}));
+   }
+  }
+  for(const branch of ['Eco Botanic','Nusa Bestari']){
+   const key='nd.beta.calendar.staff-order.v1:'+branch,order=read(key);
+   if(Array.isArray(order)&&!state.customers[key]?.order)await edit('customer',key,old=>({...old,order:old.order??order}));
+  }
+ }
  async function loadFeedback(){const db=client();if(!db)return;const [r,records]=await Promise.all([db.from('nd_pro_beta_auto_feedback').select('id,employee_id,category,severity,source,note,status,created_at').order('created_at',{ascending:false}).limit(2000),db.from('nd_staff_performance').select('id,staff_id,feedback_date,feedback_type,issue_codes').order('feedback_date',{ascending:false}).limit(2000)]);state.feedbackReady=!r.error;if(!r.error)state.feedback=r.data||[];state.recordsReady=!records.error;if(!records.error)state.recordsFeedback=records.data||[];}
  function recordAdjustment(id,category){const min=Date.now()-365*86400000;let positive=0,negative=0,countPositive=0,countNegative=0;for(const row of state.recordsFeedback){if(String(row.staff_id)!==String(id)||Date.parse(row.feedback_date)<min)continue;const codes=Array.isArray(row.issue_codes)?row.issue_codes:typeof row.issue_codes==='string'?[row.issue_codes]:[];const isGood=String(row.feedback_type).toLowerCase()==='compliment';const isBad=String(row.feedback_type).toLowerCase()==='complaint';const matched=category==='strength'?(isBad&&codes.includes('light_pressure')):(isGood&&codes.some(c=>['good_technique','professional','good_service'].includes(c))||isBad&&codes.includes('poor_technique'));if(!matched)continue;if(isGood){positive+=.2;countPositive++}if(isBad){negative+=.2;countNegative++}}return {positive:Math.min(.8,positive),negative:Math.min(.8,negative),countPositive,countNegative};}
- function penalty(id,category){const min=Date.now()-60*86400000;const values=state.feedback.filter(x=>String(x.employee_id)===String(id)&&x.category===category&&x.source!=='records'&&x.status==='approved'&&Date.parse(x.created_at)>=min);return Math.min(.6,values.reduce((n,x)=>n+({minor:.1,normal:.2,severe:.3}[x.severity]||.1),0));}
+ function penalty(id,category){const min=Date.now()-365*86400000;const values=state.feedback.filter(x=>String(x.employee_id)===String(id)&&x.category===category&&x.source!=='records'&&x.status==='approved'&&Date.parse(x.created_at)>=min);return Math.min(.6,values.reduce((n,x)=>n+({minor:.1,normal:.2,severe:.3}[x.severity]||.1),0));}
  async function reportFeedback(row){if(!state.feedbackReady)throw Error('请先执行 AUTO 投诉 SQL');const db=client();const r=await db.from('nd_pro_beta_auto_feedback').insert(row).select('id').single();if(r.error)throw r.error;await loadFeedback();return r.data;}
  async function reviewFeedback(id,status){if(!['approved','rejected'].includes(status))throw Error('无效审核状态');const db=client();const r=await db.from('nd_pro_beta_auto_feedback').update({status}).eq('id',id).eq('status','pending').select('id').single();if(r.error)throw r.error;await loadFeedback();return r.data;}
  async function loadCustomer(id){if(!id)return;const db=client();if(!db)return;const r=await db.from('nd_pro_beta_auto_preferences').select('payload').eq('scope','customer').eq('entity_id',String(id)).maybeSingle();if(!r.error)state.customers[String(id)]=r.data?.payload||{};}
- async function save(scope,id,fields){if(!state.ready)throw Error('未连接 AUTO 同步表，请先执行 Beta AUTO SQL');const db=client();const entity=String(id);const current=scope==='staff'?{abilities:state.staffAbilities[entity]||{}}:state.customers[entity]||{};const payload={...current,...fields};const r=await db.from('nd_pro_beta_auto_preferences').upsert({scope,entity_id:entity,payload,updated_at:new Date().toISOString()},{onConflict:'scope,entity_id'});if(r.error)throw r.error;if(scope==='staff')state.staffAbilities[entity]=payload.abilities||{};else state.customers[entity]=payload;return true;}
+ async function edit(scope,id,change){
+  if(!state.ready)throw Error('请先连接员工资料');
+  const entity=String(id),table=client().from('nd_pro_beta_auto_preferences');
+  for(let attempt=0;attempt<5;attempt++){
+   const row=await table.select('payload').eq('scope',scope).eq('entity_id',entity).maybeSingle();
+   if(row.error)throw row.error;
+   const before=row.data?.payload||{},payload=change(before);
+   const update={payload,updated_at:new Date().toISOString()};
+   const result=row.data?await table.update(update).eq('scope',scope).eq('entity_id',entity).eq('payload',JSON.stringify(before)).select('entity_id'):await table.insert({scope,entity_id:entity,...update}).select('entity_id');
+   if(result.error&&result.error.code!=='23505')throw result.error;
+   if(!result.data?.length)continue;
+   if(scope==='staff')state.staffAbilities[entity]=payload.abilities||{};else state.customers[entity]=payload;
+   return true;
+  }
+  throw Error('资料刚有更新，请重试');
+ }
+ state.edit=edit;
+ async function save(scope,id,fields){
+  const previous=state.staffAbilities[String(id)]||{};
+  if(scope!=='staff'||!fields.abilities)return edit(scope,id,old=>({...old,...fields}));
+  const changed=Object.entries(fields.abilities).filter(([k,v])=>v!==previous[k]);
+  return edit(scope,id,old=>({...old,...fields,abilities:{...old.abilities,...Object.fromEntries(changed)}}));
+ }
  async function saveTraitCatalog(options){if(!state.ready)throw Error('AUTO 同步表未连接');const db=client();const r=await db.from('nd_pro_beta_auto_preferences').upsert({scope:'customer',entity_id:'__global_trait_catalog__',payload:{options},updated_at:new Date().toISOString()},{onConflict:'scope,entity_id'});if(r.error)throw r.error;state.traitCatalog=options;return true;}
  function traitKey(label){let hash=2166136261;for(const ch of String(label).trim()){hash^=ch.codePointAt(0);hash=Math.imul(hash,16777619)}return 'custom_'+(hash>>>0).toString(36);}
  state.loadAll=loadAll;state.loadCustomer=loadCustomer;state.loadFeedback=loadFeedback;state.penalty=penalty;state.recordAdjustment=recordAdjustment;state.reportFeedback=reportFeedback;state.reviewFeedback=reviewFeedback;state.save=save;state.saveTraitCatalog=saveTraitCatalog;state.traitKey=traitKey;window.ndBetaAutoPrefs=state;
@@ -44527,7 +44568,7 @@ function ndStaffGender(s){
 function ndSetStaffGender(id,gender){const values=ndGenderOverrides();values[String(id)]=gender;localStorage.setItem(ndGenderKey,JSON.stringify(values));}
 const ndAutoAbilityKey='nd_pro_auto_staff_abilities_v1';
 function ndAutoAbilities(){return window.ndBetaAutoPrefs?.staffAbilities||{};}
-function ndAutoHasAbility(id,ability){const data=ndAutoAbilities()[String(id)]||{};if(ability==='strong')return ndEffectiveStrength(id)>=7;if(ability==='gentle')return ndEffectiveStrength(id)<=4;return !!data[ability]}
+function ndAutoHasAbility(id,ability){const data=ndAutoAbilities()[String(id)]||{};if(data.traitScores?.[ability]!=null)return Number(data.traitScores[ability])>0;if(ability==='strong')return ndEffectiveStrength(id)>=7;if(ability==='gentle')return ndEffectiveStrength(id)<=4;return !!data[ability]}
 function ndAutoBaseScore(id,key){const raw=ndAutoAbilities()[String(id)]?.[key],n=Number(raw);return raw!=null&&raw!==''&&Number.isFinite(n)&&n>=1&&n<=10?n:5.5;}
 function ndAutoStrength(id){return ndAutoBaseScore(id,'strengthScore');}
 function ndEffectiveStrength(id){const r=window.ndBetaAutoPrefs?.recordAdjustment(id,'strength')||{positive:0,negative:0};return Math.max(1,Math.min(10,ndAutoStrength(id)+r.positive-r.negative-(window.ndBetaAutoPrefs?.penalty(id,'strength')||0)));}
@@ -44536,10 +44577,14 @@ const ndAutoScoreOptions=Array.from({length:19},(_,i)=>1+i*.5);
 function ndAutoSetAbility(id,ability,value){const all=ndAutoAbilities(),key=String(id);all[key]={...(all[key]||{}),[ability]:!!value};return !!window.ndBetaAutoPrefs?.save('staff',id,{abilities:all[key]});}
 const ndAutoParticipationKey='nd_pro_staff_auto_participation_v1';
 function ndAutoParticipation(){try{return JSON.parse(localStorage.getItem(ndAutoParticipationKey)||'{}')||{}}catch(_){return {}}}
-function ndAutoEnabled(id){return ndAutoParticipation()[String(id)]!==false}
-function ndSetAutoEnabled(id,enabled){const values=ndAutoParticipation();values[String(id)]=Boolean(enabled);try{localStorage.setItem(ndAutoParticipationKey,JSON.stringify(values));return true}catch(_){stat('无法保存 AUTO 排灯开关。',true);return false}}
+function ndAutoEnabled(id){return (ndAutoAbilities()[String(id)]?.autoEnabled??ndAutoParticipation()[String(id)])!==false}
+async function ndEditStaffRule(id,change){
+ try{return await window.ndBetaAutoPrefs.edit('staff',id,old=>({...old,abilities:change(old.abilities||{})}));}
+ catch(err){stat('保存失败：'+err.message,true);return false}
+}
+function ndSetAutoEnabled(id,enabled){return ndEditStaffRule(id,a=>({...a,autoEnabled:enabled}));}
 const ndServiceExclusionKey='nd_pro_staff_service_exclusions_v1';
-function ndExclusions(){try{return JSON.parse(localStorage.getItem(ndServiceExclusionKey)||'{}')||{}}catch(_){return {}}}
+function ndExclusions(){let data={};try{data=JSON.parse(localStorage.getItem(ndServiceExclusionKey)||'{}')||{}}catch(_){}for(const [id,a] of Object.entries(ndAutoAbilities()))if(Array.isArray(a.exclusions))data[id]=a.exclusions;return data;}
 function ndSkillFamily(name){
  const raw=String(name||'').trim(),menu=window.ndUnifiedMenuBridge?.match({name:raw});
  const title=String(menu?.menuName||raw).normalize('NFKC');
@@ -44553,11 +44598,21 @@ function ndSkillFamily(name){
 }
 function ndSkillKey(name){return ndSkillFamily(name).toLowerCase().replace(/\s+/g,'')}
 function ndExcluded(employeeId,service){const key=ndSkillKey(service);return !!key&&(ndExclusions()[String(employeeId)]||[]).some(n=>ndSkillKey(n)===key)}
-function ndSetExcluded(employeeId,service,excluded){const settings=ndExclusions(),id=String(employeeId),items=new Set(settings[id]||[]);for(const n of items)if(ndSkillKey(n)===ndSkillKey(service))items.delete(n);if(excluded)items.add(ndSkillFamily(service));settings[id]=[...items];try{localStorage.setItem(ndServiceExclusionKey,JSON.stringify(settings));return true}catch(_){stat('无法储存排除规则。',true);return false}}
-const ndSpecialCreditKey='nd_pro_auto_special_service_credits_v1';
-function ndSpecialCredits(){try{return JSON.parse(localStorage.getItem(ndSpecialCreditKey)||'{}')||{}}catch(_){return {}}}
-function ndCreditForService(service){return ndSpecialCredits()[String(service||'')]===1.5?1.5:1}
-function ndSetSpecialCredit(service,special){const data=ndSpecialCredits();if(special)data[String(service)]=1.5;else delete data[String(service)];try{localStorage.setItem(ndSpecialCreditKey,JSON.stringify(data));return true}catch(_){stat('无法储存特殊护理灯数。',true);return false}}
+function ndSetExcluded(id,services,excluded){
+ const changes=(Array.isArray(services)?services:[services]).map(ndSkillFamily),keys=new Set(changes.map(ndSkillKey));
+ return ndEditStaffRule(id,a=>({...a,exclusions:[...(a.exclusions||ndExclusions()[id]||[]).filter(n=>!keys.has(ndSkillKey(n))),...(excluded?changes:[])]}));
+}
+function ndCreditForService(service){
+ const name=String(service||'').trim(),menu=window.ndUnifiedMenuBridge?.match({name});
+ const item=services.find(s=>[s.name,s.name_en,s.name_zh,s.id].some(v=>v!=null&&String(v)===name));
+ const section=menu?.section||item?.section_name||item?.section||'';
+ return /promo|优惠|特价|促销|会员卡专享|會員卡專享|member.?card.*exclusive/i.test([section,name,item?.name].join(' '))?1:1.5;
+}
+function ndRotationTreatment(service){
+ const name=String(service||''),foot=/脚底|足底|足疗|腳底|足療|foot|reflexology/i.test(name);
+ const body=/身体|身體|全身|精油|中泰|指压|肩颈|肩頸|经络|推拿|body|oil massage|shoulder/i.test(name.replace(/(?:脚底|足底|腳底)推拿/g,'脚底'));
+ return foot?(body?'mixed':'foot'):(body?'body':'other');
+}
 function ndStaffOnDate(member,day){
  if(!member||member.nd_archived_at)return false;
  const started=member.hire_date||member.join_date||member.start_date||member.employment_start_date||member.date_joined||member.joined_at;
@@ -44572,39 +44627,52 @@ function ndServicesForRotation(catalog=window.ndUnifiedMenuBridge?.sectionData()
  for(const item of catalog){if(item.type&&!['service','wellness','promotion','member'].includes(String(item.type).toLowerCase()))continue;const name=String(item.name||'').trim();if(name&&!known.has(name.toLowerCase())){known.add(name.toLowerCase());names.push(name)}}
  const families=new Map();for(const n of names){if(n&&!/^\d+$/.test(n)){const k=ndSkillKey(n);if(k&&!families.has(k))families.set(k,ndSkillFamily(n));}}return [...families.values()].sort((a,b)=>a.localeCompare(b,'zh'));
 }
+function ndStaffSliders(host,id,onSaved){
+ const abilities=ndAutoAbilities()[String(id)]||{};
+ const choices=[['skillScore','技术评分'],['strengthScore','力度评分'],['strong','大力'],['gentle','轻柔'],['skilled','技术好'],['chinese','会华语'],['english','会英语'],['malay','会马来语'],['young','年轻'],['experienced','有经验'],...(window.ndBetaAutoPrefs?.traitCatalog||[]).map(o=>[o.key,o.label])];
+ host.replaceChildren();
+ for(const [key,label] of choices){
+  const base=key==='skillScore'||key==='strengthScore';
+  const initial=base?ndAutoBaseScore(id,key):abilities.traitScores?.[key]??(ndAutoHasAbility(id,key)?10:0);
+  const row=document.createElement('label'),name=document.createElement('span'),slider=document.createElement('input'),out=document.createElement('output');
+  row.className='nd-staff-score-slider';name.textContent=label;
+  Object.assign(slider,{type:'range',min:base?'1':'0',max:'10',step:'0.5',value:String(initial)});
+  out.textContent=initial+'/10';slider.oninput=()=>out.textContent=slider.value+'/10';
+  slider.onchange=async()=>{
+   const value=Number(slider.value),current=ndAutoAbilities()[String(id)]||{};
+   host.querySelectorAll('input').forEach(el=>el.disabled=true);
+   try{await window.ndBetaAutoPrefs.save('staff',id,{abilities:base?{...current,[key]:value}:{...current,[key]:value>0,traitScores:{...current.traitScores,[key]:value}}});}
+   catch(err){stat('能力评分同步失败：'+err.message,true);}
+   onSaved();
+  };
+  row.append(name,slider,out);host.append(row);
+ }
+}
 function ndRenderStaffRotation(host){
- const roster=staff.filter(s=>branch==='all'||s.outlet===branch),allServices=ndServicesForRotation();let selected=roster[0]?.id,search='';
- host.innerHTML='<section class="nd-rotation-page"><header><button type="button" data-back>‹</button><h2>员工能力与护理排除</h2></header><p>员工能力通过数据库同步到授权设备。护理排除与特殊原价 1.5 灯目前仍为设备本地设置；新员工从入职日起参与，离职员工不再参与。</p><div class="nd-rotation-roster"></div><label class="nd-rotation-search-label">查找护理<input type="search" placeholder="输入护理名称"></label><div class="nd-rotation-services"></div><small class="nd-rotation-storage-note">护理排除与 1.5 灯：仅当前设备。</small></section>';
+ const roster=staff.filter(s=>branch==='all'||s.outlet===branch),allServices=[...new Set([...services.filter(row=>(row.item_type||'service')==='service'&&row.is_active!==false&&row.available_for_booking!==false).map(row=>row.name_zh||row.name_en||row.name),...(window.ndUnifiedMenuBridge?.sectionData()||[]).map(row=>row.name)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh'));let selected=roster[0]?.id,search='';
+ host.innerHTML='<section class="nd-rotation-page"><header><button type="button" data-back>‹</button><h2>员工能力与护理排除</h2></header><div class="nd-rotation-roster"></div><label class="nd-rotation-search-label">查找护理<input type="search" placeholder="输入护理名称"></label><div class="nd-rotation-services"></div></section>';
  host.querySelector('[data-back]').onclick=()=>{active='appointments';render();ndOpenStaffCalendarManager()};
  const rosterEl=host.querySelector('.nd-rotation-roster'),listEl=host.querySelector('.nd-rotation-services');
  function draw(){rosterEl.innerHTML=roster.map(s=>`<button type="button" class="${String(s.id)===String(selected)?'active':''}" data-employee="${esc(s.id)}">${esc(s.nickname||s.name)} <small>${ndStaffGender(s)==='male'?'男':ndStaffGender(s)==='female'?'女':'未设置'}</small></button>`).join('');rosterEl.querySelectorAll('[data-employee]').forEach(b=>b.onclick=()=>{selected=b.dataset.employee;draw()});
   let autoSwitch=host.querySelector('.nd-rotation-auto-toggle');if(!autoSwitch){autoSwitch=document.createElement('label');autoSwitch.className='nd-rotation-auto-toggle';rosterEl.after(autoSwitch)}autoSwitch.innerHTML=`<span>${esc(staff.find(s=>String(s.id)===String(selected))?.nickname||'员工')} · 参与 AUTO 排灯</span><input type="checkbox" ${ndAutoEnabled(selected)?'checked':''}><small>${ndAutoEnabled(selected)?'开启 · 自动安排':'关闭 · 仅人工安排'}</small>`;
-  autoSwitch.querySelector('input').onchange=e=>{if(!ndSetAutoEnabled(selected,e.target.checked))e.target.checked=!e.target.checked;draw()};
+  autoSwitch.querySelector('input').onchange=async e=>{if(!await ndSetAutoEnabled(selected,e.target.checked))e.target.checked=!e.target.checked;draw()};
   let abilitySwitch=host.querySelector('.nd-rotation-ability-toggle');if(!abilitySwitch){abilitySwitch=document.createElement('div');abilitySwitch.className='nd-rotation-ability-toggle';autoSwitch.after(abilitySwitch)}
-  abilitySwitch.innerHTML=`<strong>顾客要求匹配 · 员工能力（可多选）</strong>${[['strong','大力'],['gentle','轻柔'],['skilled','技术好'],['chinese','会华语'],['english','会英语'],['malay','会马来语'],['young','年轻'],['experienced','有经验'],...(window.ndBetaAutoPrefs?.traitCatalog||[]).map(o=>[o.key,o.label])].map(([k,v])=>`<label><input type="checkbox" data-ability="${esc(k)}" ${ndAutoHasAbility(selected,k)?'checked':''}>${esc(v)}</label>`).join('')}`;
-  abilitySwitch.insertAdjacentHTML('afterbegin',`<label class="nd-auto-strength-score" style="width:100%;display:flex;gap:8px;align-items:center"><span>力度评分</span><input type="range" min="1" max="10" step="0.5" data-strength-score value="${ndAutoStrength(selected)}" style="flex:1;min-width:90px"><output data-strength-value>${ndAutoStrength(selected).toFixed(1)}/10</output></label><small style="width:100%">1 分最轻柔 · 5.5 分适中 · 10 分最有力。</small>`);
-  const skillBase=ndAutoBaseScore(selected,'skillScore');
-  abilitySwitch.insertAdjacentHTML('afterbegin',`<label class="nd-auto-skill-score" style="width:100%;display:flex;gap:8px;align-items:center"><span>技术评分</span><input type="range" min="1" max="10" step="0.5" data-skill-score value="${skillBase}" style="flex:1;min-width:90px"><output data-skill-value>${skillBase.toFixed(1)}/10</output></label>`);
-  abilitySwitch.querySelector('[data-skill-score]').oninput=e=>{abilitySwitch.querySelector('[data-skill-value]').textContent=Number(e.target.value).toFixed(1)+'/10'};
-  abilitySwitch.querySelector('[data-strength-score]').oninput=e=>{abilitySwitch.querySelector('[data-strength-value]').textContent=Number(e.target.value).toFixed(1)+'/10'};
-  abilitySwitch.querySelector('[data-skill-score]').onchange=async e=>{const score=Number(e.target.value),id=selected;e.target.disabled=true;try{await window.ndBetaAutoPrefs.save('staff',id,{abilities:{...ndAutoAbilities()[String(id)],skillScore:score}});abilitySwitch.querySelector('[data-skill-value]').textContent=score.toFixed(1)+'/10';}catch(err){e.target.value=String(skillBase);stat('技术评分同步失败：'+err.message,true);}finally{e.target.disabled=false}};
-  abilitySwitch.querySelector('[data-strength-score]').onchange=async e=>{const score=Number(e.target.value),id=selected;e.target.disabled=true;try{await window.ndBetaAutoPrefs.save('staff',id,{abilities:{...ndAutoAbilities()[String(id)],strengthScore:score}});abilitySwitch.querySelector('[data-strength-value]').textContent=score.toFixed(1)+'/10';}catch(err){e.target.value=String(ndAutoStrength(id));stat('力度评分同步失败：'+err.message,true);}finally{e.target.disabled=false}};
+  ndStaffSliders(abilitySwitch,selected,draw);
   let feedbackPanel=host.querySelector('.nd-auto-feedback-panel');if(!feedbackPanel){feedbackPanel=document.createElement('section');feedbackPanel.className='nd-auto-feedback-panel';abilitySwitch.after(feedbackPanel)}
   const reports=(window.ndBetaAutoPrefs?.feedback||[]).filter(x=>String(x.employee_id)===String(selected)).slice(0,12);
-  feedbackPanel.innerHTML=`<div style="padding:12px;background:#fff;border:1px solid #dce7f7;border-radius:12px;margin:8px 0;font-size:12px"><strong>顾客投诉 · 审核后影响 AUTO</strong><div style="margin:8px 0;color:#667085">Records 已有的「力度太轻 / 手法不好」投诉自动同步为待审核；确认后才影响 AUTO。近60天：力度有效 ${ndEffectiveStrength(selected).toFixed(1)}/10 · 技术有效 ${ndEffectiveSkill(selected).toFixed(1)}/10</div><form data-report-form style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px"><select name="category" aria-label="投诉项目"><option value="strength">没有力气</option><option value="skill">技术不好</option></select><select name="severity" aria-label="投诉程度"><option value="minor">轻微 −0.1</option><option value="normal">一般 −0.2</option><option value="severe">严重 −0.3</option></select><select name="source" aria-label="反馈来源"><option value="customer">其他顾客反馈</option><option value="google">Google评价（人工核实）</option></select><input name="note" maxlength="500" placeholder="投诉详情 / Google评价链接" required><button type="submit" style="grid-column:1/-1">新增待审核投诉</button></form><div data-feedback-list style="margin-top:10px">${reports.map(x=>`<div style="border-top:1px solid #eee;padding:8px 0"><b>${x.category==='strength'?'力度':'技术'}</b> · ${esc(x.source==='records'?'Records':x.source)} · ${esc(x.severity)} · ${esc(x.status)}<small style="display:block;overflow-wrap:anywhere">${esc(x.note||'')}</small>${x.status==='pending'?`<button type="button" data-review-id="${esc(x.id)}" data-review-status="approved">审核确认</button> <button type="button" data-review-id="${esc(x.id)}" data-review-status="rejected">不计入</button>`:''}</div>`).join('')||'<small>暂无投诉记录</small>'}</div>${window.ndBetaAutoPrefs?.feedbackReady?'':'<small style="color:#d14343">需先执行 AUTO 投诉 SQL 及 Records 同步 SQL 才能同步记录</small>'}</div>`;
+  feedbackPanel.innerHTML=`<div style="padding:12px;background:#fff;border:1px solid #dce7f7;border-radius:12px;margin:8px 0;font-size:12px"><strong>顾客投诉 · 审核后影响 AUTO</strong><div style="margin:8px 0;color:#667085">Records 已有的「力度太轻 / 手法不好」投诉自动同步为待审核；确认后才影响 AUTO。近一年：力度有效 ${ndEffectiveStrength(selected).toFixed(1)}/10 · 技术有效 ${ndEffectiveSkill(selected).toFixed(1)}/10</div><form data-report-form style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px"><select name="category" aria-label="投诉项目"><option value="strength">没有力气</option><option value="skill">技术不好</option></select><select name="severity" aria-label="投诉程度"><option value="minor">轻微 −0.1</option><option value="normal">一般 −0.2</option><option value="severe">严重 −0.3</option></select><select name="source" aria-label="反馈来源"><option value="customer">其他顾客反馈</option><option value="google">Google评价（人工核实）</option></select><button type="submit" style="grid-column:1/-1">新增待审核投诉</button></form><div data-feedback-list style="margin-top:10px">${reports.map(x=>`<div style="border-top:1px solid #eee;padding:8px 0"><b>${x.category==='strength'?'力度':'技术'}</b> · ${esc(x.source==='records'?'Records':x.source)} · ${esc(x.severity)} · ${esc(x.status)}<small style="display:block;overflow-wrap:anywhere">${esc(x.note||'')}</small>${x.status==='pending'?`<button type="button" data-review-id="${esc(x.id)}" data-review-status="approved">审核确认</button> <button type="button" data-review-id="${esc(x.id)}" data-review-status="rejected">不计入</button>`:''}</div>`).join('')||'<small>暂无投诉记录</small>'}</div>${window.ndBetaAutoPrefs?.feedbackReady?'':'<small style="color:#d14343">需先执行 AUTO 投诉 SQL 及 Records 同步 SQL 才能同步记录</small>'}</div>`;
   feedbackPanel.querySelector('[data-report-form]').onsubmit=async e=>{e.preventDefault();const submit=e.currentTarget.querySelector('button[type=submit]');submit.disabled=true;try{const fields=Object.fromEntries(new FormData(e.currentTarget));await window.ndBetaAutoPrefs.reportFeedback({...fields,employee_id:String(selected)});draw();stat('投诉已记录，待管理层审核');}catch(err){stat('投诉保存失败：'+err.message,true)}finally{submit.disabled=false}};
   feedbackPanel.querySelectorAll('[data-review-id]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await window.ndBetaAutoPrefs.reviewFeedback(b.dataset.reviewId,b.dataset.reviewStatus);draw();stat('已完成审核并同步 AUTO 评分')}catch(err){stat('审核失败：'+err.message,true);b.disabled=false}});
-  abilitySwitch.querySelectorAll('[data-ability]').forEach(input=>input.onchange=async()=>{const id=selected,ability=input.dataset.ability,was=!input.checked;input.disabled=true;try{await window.ndBetaAutoPrefs.save('staff',id,{abilities:{...ndAutoAbilities()[String(id)],[ability]:!was}});}catch(e){input.checked=was;stat('同步员工能力失败：'+e.message,true);}finally{input.disabled=false}});
-  const names=allServices.filter(n=>n.toLowerCase().includes(search));listEl.innerHTML=names.map(name=>`<label><span>${esc(name)}</span><input type="checkbox" data-service="${esc(name)}" ${ndExcluded(selected,name)?'checked':''}><b>排除</b><input type="checkbox" data-special-credit="${esc(name)}" ${ndCreditForService(name)===1.5?'checked':''}><b>1.5 灯</b></label>`).join('')||'<p>没有匹配的护理</p>';
-  listEl.querySelectorAll('[data-service]').forEach(input=>input.onchange=()=>{if(!ndSetExcluded(selected,input.dataset.service,input.checked))input.checked=!input.checked;});
-  listEl.querySelectorAll('[data-special-credit]').forEach(input=>input.onchange=()=>{if(!ndSetSpecialCredit(input.dataset.specialCredit,input.checked))input.checked=!input.checked;});
+
+  const names=allServices.filter(n=>n.toLowerCase().includes(search));listEl.innerHTML=names.map(name=>`<label><span>${esc(name)}</span><input type="checkbox" data-service="${esc(name)}" ${ndExcluded(selected,name)?'checked':''}><b>排除</b><b>${ndCreditForService(name)} 灯</b></label>`).join('')||'<p>没有匹配的护理</p>';
+  listEl.querySelectorAll('[data-service]').forEach(input=>input.onchange=async()=>{if(!await ndSetExcluded(selected,input.dataset.service,input.checked))input.checked=!input.checked;});
  }
  host.querySelector('input[type="search"]').oninput=e=>{search=e.target.value.trim().toLowerCase();draw()};draw();
 }
 const ndStaffCalendarVisibilityKey='nd_pro_calendar_hidden_staff_v1';
 function ndHiddenCalendarStaff(){try{return JSON.parse(localStorage.getItem(ndStaffCalendarVisibilityKey)||'{}')||{}}catch(_){return {}}}
-function ndStaffVisibleOnCalendar(id){return !ndHiddenCalendarStaff()[String(id)];}
-function ndSetStaffCalendarVisible(id,visible){const values=ndHiddenCalendarStaff();if(visible)delete values[String(id)];else values[String(id)]=true;try{localStorage.setItem(ndStaffCalendarVisibilityKey,JSON.stringify(values));return true}catch(_){stat('无法保存员工显示设置，请检查浏览器储存权限。',true);return false}}
+function ndStaffVisibleOnCalendar(id){return ndAutoAbilities()[String(id)]?.calendarVisible??!ndHiddenCalendarStaff()[String(id)];}
+function ndSetStaffCalendarVisible(id,visible){return ndEditStaffRule(id,a=>({...a,calendarVisible:visible}));}
 function ndOpenStaffPerformanceFromCalendar(employee,feedbackType){
  if(!employee)return;
  window.ndPerformanceRecordOnly=true;
@@ -44639,8 +44707,8 @@ function ndOpenStaffCalendarManager(){
  overlay.innerHTML=`<div class="nd-calendar-staff-sheet" role="dialog" aria-modal="true" aria-label="AUTO 排班设置"><header><strong>AUTO · 排班设置</strong><button type="button" data-dismiss aria-label="关闭">×</button></header><button type="button" class="btn" data-rotation-settings>员工能力与护理排除　›</button><p>${esc(date)} · 点击员工「当天排班」可查看预约、设置上班或休息；「显示」控制员工列，「AUTO」控制是否参与自动分配。</p><div class="nd-calendar-staff-list">${members.map(s=>`<label><span>${esc(s.nickname||s.name)}<small>${esc(s.outlet||'')} · ${ndStaffGender(s)==='male'?'男 · 蓝色':ndStaffGender(s)==='female'?'女 · 粉色':'未设置'}</small></span><span class="nd-calendar-setting-pair"><button type="button" data-staff-schedule="${esc(s.id)}" style="border:1px solid #c9d5e8;background:#f2f6fc;color:#315b91;border-radius:9px;padding:7px 10px;font:inherit;cursor:pointer">当天排班</button><span>显示 <input type="checkbox" data-calendar-staff-id="${esc(s.id)}" ${ndStaffVisibleOnCalendar(s.id)?'checked':''} aria-label="显示 ${esc(s.nickname||s.name)}"></span><span>AUTO <input type="checkbox" data-auto-staff-id="${esc(s.id)}" ${ndAutoEnabled(s.id)?'checked':''} aria-label="${esc(s.nickname||s.name)} 参与 AUTO"></span></span></label>`).join('')||'<p>当前分行没有员工</p>'}</div><button type="button" data-dismiss class="nd-calendar-staff-done">完成</button></div>`;
  overlay.addEventListener('click',e=>{if(e.target===overlay||e.target.closest('[data-dismiss]'))overlay.remove()});
  overlay.querySelector('[data-rotation-settings]').onclick=()=>{overlay.remove();active='staff_rotation';render()};
- overlay.querySelectorAll('[data-calendar-staff-id]').forEach(input=>input.addEventListener('change',()=>{if(ndSetStaffCalendarVisible(input.dataset.calendarStaffId,input.checked)){render();}else input.checked=!input.checked}));
- overlay.querySelectorAll('[data-auto-staff-id]').forEach(input=>input.addEventListener('change',()=>{if(!ndSetAutoEnabled(input.dataset.autoStaffId,input.checked))input.checked=!input.checked}));
+ overlay.querySelectorAll('[data-calendar-staff-id]').forEach(input=>input.addEventListener('change',async()=>{if(await ndSetStaffCalendarVisible(input.dataset.calendarStaffId,input.checked)){render();}else input.checked=!input.checked}));
+ overlay.querySelectorAll('[data-auto-staff-id]').forEach(input=>input.addEventListener('change',async()=>{if(!await ndSetAutoEnabled(input.dataset.autoStaffId,input.checked))input.checked=!input.checked}));
  overlay.querySelectorAll('[data-staff-schedule]').forEach(button=>button.addEventListener('click',()=>{overlay.remove();void openRestPanel(Number(button.dataset.staffSchedule));}));
  document.body.appendChild(overlay);
 }
@@ -44697,9 +44765,10 @@ function ndShowCalendarRating(employee,body){
  // Reuse the existing staff/service exclusion list already enforced by both AUTO assignment paths.
  const layout=document.createElement('div');layout.style.cssText='display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;margin-top:12px';
  const ratingColumn=document.createElement('div');ratingColumn.style.cssText='flex:1 1 225px;min-width:0';
- panel.querySelectorAll('.nd-rating-score-row').forEach(row=>ratingColumn.appendChild(row));
+ panel.querySelectorAll('.nd-rating-score-row').forEach(row=>{row.querySelector('label').remove();ratingColumn.appendChild(row)});
+ const controls=document.createElement('div');ratingColumn.prepend(controls);ndStaffSliders(controls,id,renderScore);
  const exclusions=document.createElement('section');exclusions.style.cssText='flex:1 1 230px;min-width:0;padding:12px;border:1px solid #d8e2f0;background:#f7f9fd;border-radius:14px';
- exclusions.innerHTML=`<strong style="display:block;color:#243b5a;margin-bottom:5px">不会的护理 <span data-excluded-count></span></strong><small style="display:block;color:#64748b;margin-bottom:9px">分类单选，护理可多选。右上角勾选整个分类。勾选后 AUTO 不会排给该员工。</small><div data-excluded-categories style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px"></div><input type="search" data-excluded-search placeholder="搜索护理名称" aria-label="搜索不会的护理" style="box-sizing:border-box;width:100%;padding:9px;border:1px solid #ced9e9;border-radius:9px;background:white"><div data-excluded-list style="max-height:260px;overflow:auto;margin-top:8px"></div><small style="display:block;color:#73839b;margin-top:7px">护理排除目前储存在此设备。</small>`;
+ exclusions.innerHTML=`<strong style="display:block;color:#243b5a;margin-bottom:5px">不会的护理 <span data-excluded-count></span></strong><small style="display:block;color:#64748b;margin-bottom:9px">分类单选，护理可多选。右上角勾选整个分类。勾选后 AUTO 不会排给该员工。</small><div data-excluded-categories style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px"></div><input type="search" data-excluded-search placeholder="搜索护理名称" aria-label="搜索不会的护理" style="box-sizing:border-box;width:100%;padding:9px;border:1px solid #ced9e9;border-radius:9px;background:white"><div data-excluded-list style="max-height:260px;overflow:auto;margin-top:8px"></div>`;
  const catalog=window.ndUnifiedMenuBridge?.sectionData()||[];
  const allServiceNames=ndServicesForRotation(catalog);
  const sections=new Map();for(const row of catalog){const name=String(row.name||'').trim().toLowerCase();if(name&&(!sections.has(ndSkillKey(name))||!['PROMOTION','会员卡专享'].includes(row.section)))sections.set(ndSkillKey(name),String(row.section||row.folder||'未分类').trim()||'未分类')}
@@ -44714,11 +44783,11 @@ function ndShowCalendarRating(employee,body){
  const categoryOf=new Map(allServiceNames.map(name=>[name,sections.get(ndSkillKey(name))||'未分类']));
  const categories=[...new Set(categoryOf.values())].sort((a,b)=>a.localeCompare(b,'zh'));let selectedCategory=null;
  const exclusionSearch=exclusions.querySelector('[data-excluded-search]'),exclusionCats=exclusions.querySelector('[data-excluded-categories]'),exclusionList=exclusions.querySelector('[data-excluded-list]');const filteredNames=()=>{const search=exclusionSearch.value.trim().toLowerCase();return allServiceNames.filter(name=>name.toLowerCase().includes(search)&&(!selectedCategory||selectedCategory===categoryOf.get(name)))};
- const drawExclusions=()=>{const names=filteredNames(),excludedKeys=new Set((ndExclusions()[String(id)]||[]).map(ndSkillKey)),isExcluded=n=>excludedKeys.has(ndSkillKey(n));exclusions.querySelector('[data-excluded-count]').textContent='('+allServiceNames.filter(name=>isExcluded(name)).length+')';const cats=exclusionCats;cats.style.cssText='display:flex;flex-direction:column;gap:3px';cats.replaceChildren();for(const category of [null,...categories]){const items=allServiceNames.filter(n=>!category||categoryOf.get(n)===category);const card=document.createElement('div');card.className='nd-skill-category'+(selectedCategory===category?' chosen':'');const btn=document.createElement('button');btn.type='button';btn.textContent=(category||'全部')+' · '+items.filter(n=>isExcluded(n)).length;btn.style.cssText='width:100%;height:100%;padding:4px 23px 4px 5px;font-size:12px;background:transparent;border:0;overflow:hidden;overflow-wrap:anywhere';btn.onclick=()=>{selectedCategory=category;drawExclusions()};const check=document.createElement('input');check.type='checkbox';check.style.cssText='position:absolute;right:5px;top:4px;width:14px;height:14px;margin:0';check.checked=items.length>0&&items.every(n=>isExcluded(n));check.indeterminate=!check.checked&&items.some(n=>isExcluded(n));check.setAttribute('aria-label','勾选整个分类 '+(category||'全部'));check.onchange=()=>{for(const n of items)if(isExcluded(n)!==check.checked&&!ndSetExcluded(id,n,check.checked))break;drawExclusions()};card.append(btn,check);cats.append(card);}
- const list=exclusionList;list.replaceChildren();let lastCategory;for(const name of names.sort((a,b)=>categoryOf.get(a).localeCompare(categoryOf.get(b),'zh')||a.localeCompare(b,'zh'))){const category=categoryOf.get(name);if(category!==lastCategory){const heading=document.createElement('h4');heading.textContent=category;list.append(heading);lastCategory=category;}const row=document.createElement('label');row.className='nd-exclusion-item';const input=document.createElement('input');input.type='checkbox';input.checked=isExcluded(name);const text=document.createElement('span');text.className='nd-exclusion-name';text.textContent=name;row.append(text,input);list.append(row);input.onchange=()=>{if(!ndSetExcluded(id,name,input.checked))input.checked=!input.checked;drawExclusions()};}if(!names.length)list.textContent='暂无护理项目';};
+ const drawExclusions=()=>{const names=filteredNames(),excludedKeys=new Set((ndExclusions()[String(id)]||[]).map(ndSkillKey)),isExcluded=n=>excludedKeys.has(ndSkillKey(n));exclusions.querySelector('[data-excluded-count]').textContent='('+allServiceNames.filter(name=>isExcluded(name)).length+')';const cats=exclusionCats;cats.style.cssText='display:flex;flex-direction:column;gap:3px';cats.replaceChildren();for(const category of [null,...categories]){const items=allServiceNames.filter(n=>!category||categoryOf.get(n)===category);const card=document.createElement('div');card.className='nd-skill-category'+(selectedCategory===category?' chosen':'');const btn=document.createElement('button');btn.type='button';btn.textContent=(category||'全部')+' · '+items.filter(n=>isExcluded(n)).length;btn.style.cssText='width:100%;height:100%;padding:4px 23px 4px 5px;font-size:12px;background:transparent;border:0;overflow:hidden;overflow-wrap:anywhere';btn.onclick=()=>{selectedCategory=category;drawExclusions()};const check=document.createElement('input');check.type='checkbox';check.style.cssText='position:absolute;right:5px;top:4px;width:14px;height:14px;margin:0';check.checked=items.length>0&&items.every(n=>isExcluded(n));check.indeterminate=!check.checked&&items.some(n=>isExcluded(n));check.setAttribute('aria-label','勾选整个分类 '+(category||'全部'));check.onchange=async()=>{check.disabled=true;await ndSetExcluded(id,items,check.checked);drawExclusions()};card.append(btn,check);cats.append(card);}
+ const list=exclusionList;list.replaceChildren();let lastCategory;for(const name of names.sort((a,b)=>categoryOf.get(a).localeCompare(categoryOf.get(b),'zh')||a.localeCompare(b,'zh'))){const category=categoryOf.get(name);if(category!==lastCategory){const heading=document.createElement('h4');heading.textContent=category;list.append(heading);lastCategory=category;}const row=document.createElement('label');row.className='nd-exclusion-item';const input=document.createElement('input');input.type='checkbox';input.checked=isExcluded(name);const text=document.createElement('span');text.className='nd-exclusion-name';text.textContent=name;row.append(text,input);list.append(row);input.onchange=async()=>{if(!await ndSetExcluded(id,name,input.checked))input.checked=!input.checked;drawExclusions()};}if(!names.length)list.textContent='暂无护理项目';};
  exclusions.querySelector('[data-excluded-search]').oninput=drawExclusions;drawExclusions();const exclusionDialog=document.createElement('dialog');exclusionDialog.className='nd-exclusion-dialog';const exclusionTitle=document.createElement('header');exclusionTitle.textContent='不会的护理';exclusionTitle.tabIndex=-1;exclusionTitle.autofocus=true;exclusionDialog.append(exclusionTitle);const exclusionBody=document.createElement('div');exclusionBody.className='nd-skill-body';const employeeLabel=document.createElement('div');employeeLabel.className='nd-skill-employee';employeeLabel.textContent=employee.nickname||employee.name;exclusionDialog.append(employeeLabel);const search=exclusions.querySelector('[data-excluded-search]');const catsNode=exclusions.querySelector('[data-excluded-categories]');const listNode=exclusions.querySelector('[data-excluded-list]');exclusionDialog.append(search);exclusionBody.append(catsNode,listNode);exclusionDialog.append(exclusionBody);exclusions.querySelectorAll('small').forEach(x=>x.remove());const exclusionDone=document.createElement('button');exclusionDone.type='button';exclusionDone.textContent='保存';exclusionDone.onclick=()=>exclusionDialog.close();exclusionDialog.append(exclusionDone);exclusions.append(exclusionDialog);const exclusionOpen=document.createElement('button');exclusionOpen.type='button';exclusionOpen.textContent='选择护理 ›';exclusionOpen.onclick=()=>{exclusionDialog.showModal();drawExclusions()};exclusions.append(exclusionOpen);layout.append(ratingColumn,exclusions);panel.querySelector('h3').after(layout);
  panel.querySelector('.nd-rating-back')?.remove();
- panel.querySelectorAll('[data-rating-score]').forEach(s=>s.onchange=async()=>{const key=s.dataset.ratingScore,value=Number(s.value);s.disabled=true;try{await p.save('staff',id,{abilities:{...(ndAutoAbilities()[id]||{}),[key]:value}});renderScore();}catch(err){stat('评分保存失败：'+err.message,true);s.disabled=false;renderScore()}});
+
  panel.querySelector('.nd-rating-refresh').onclick=async e=>{const btn=e.currentTarget;btn.disabled=true;try{await p.loadFeedback();renderScore()}catch(err){stat('评价读取失败：'+err.message,true);btn.disabled=false}};};
  body.querySelector('.prostaff-title')?.after(panel);body.classList.add('nd-rating-open');renderScore();
 }
@@ -44896,7 +44965,7 @@ const genderOrder={male:0,other:1,female:2};
 const staffs=activeStaff().filter(s=>s.outlet===branch&&!ndSpecialStaffKind(s)&&ndStaffVisibleOnCalendar(s.id)).sort((a,b)=>genderOrder[ndStaffGender(a)]-genderOrder[ndStaffGender(b)]);
 const ndStaffOrderKey='nd.beta.calendar.staff-order.v1:'+branch;
 let ndSavedStaffOrder=[];
-try{const saved=JSON.parse(localStorage.getItem(ndStaffOrderKey)||'[]');if(Array.isArray(saved))ndSavedStaffOrder=saved.map(String);}catch(_){}
+try{const saved=window.ndBetaAutoPrefs?.customers[ndStaffOrderKey]?.order??JSON.parse(localStorage.getItem(ndStaffOrderKey)||'[]');if(Array.isArray(saved))ndSavedStaffOrder=saved.map(String);}catch(_){}
 if(ndSavedStaffOrder.length)staffs.sort((a,b)=>{const ai=ndSavedStaffOrder.indexOf(String(a.id)),bi=ndSavedStaffOrder.indexOf(String(b.id));return (ai<0?100000:ai)-(bi<0?100000:bi);});
 const roomCols=calendarMode==='room';
 // AUTO is a fixed virtual first column, never an employee record and never hideable.
@@ -45084,7 +45153,7 @@ if(!roomCols){
    if(!session.active){if(Math.hypot(e.clientX-session.x,e.clientY-session.y)>10)stop();return;}
    headings.forEach(h=>h.classList.toggle('nd-cal-staff-drop-target',h===targetAt(e.clientX,e.clientY)&&h!==heading));
   });
-  heading.addEventListener('pointerup',e=>{
+  heading.addEventListener('pointerup',async e=>{
    if(!session||session.pointer!==e.pointerId)return;
    const activeDrag=session.active,target=activeDrag?targetAt(e.clientX,e.clientY):null;
    if(activeDrag){suppressClick=true;setTimeout(()=>{suppressClick=false;},350);e.preventDefault();}
@@ -45094,7 +45163,7 @@ if(!roomCols){
    const order=staffs.map(s=>String(s.id));const i=order.indexOf(String(from)),j=order.indexOf(String(to));
    if(i<0||j<0)return;
    order.splice(j,0,order.splice(i,1)[0]);
-   try{localStorage.setItem(ndStaffOrderKey,JSON.stringify(order));}catch(_){alert('当前浏览器无法保存员工排列顺序。');}
+   try{await window.ndBetaAutoPrefs.edit('customer',ndStaffOrderKey,old=>({...old,order}));}catch(err){stat('员工排序保存失败：'+err.message,true);return;}
    render();
   });
   heading.addEventListener('pointercancel',stop);
@@ -45569,9 +45638,10 @@ let guestCount=1;
    const wantedTraits=[...(Array.isArray(profilePrefs.traits)?profilePrefs.traits:[]),...(ndIsAutoBooking()?ndGuestTraits(index):[])];
    const currentNew=!!(customer?.created_at&&String(customer.created_at).slice(0,10)===day);
    const category=currentNew?'new':promo?'promo':'regular';
+   const treatment=ndRotationTreatment(chosenService);
    const stats=new Map();
    const assignedTo=id=>links.filter(l=>String(l.appointment_id)===String(id)).map(l=>String(l.employee_id));
-   appointments.filter(a=>tzDate(a.starts_at)===day&&a.branch===form.elements.branch.value&&a.status!=='cancelled'&&a.status!=='no_show').forEach(a=>{
+   appointments.filter(a=>businessDate(a.starts_at,a.branch)===businessDate(localIso(day,form.elements.time?.value||'12:00'),a.branch)&&a.branch===form.elements.branch.value&&!['cancelled','no_show','rejected'].includes(a.status)).forEach(a=>{
      const customer=customers.find(c=>String(c.id)===String(a.customer_id));
      const isNew=customer?.created_at&&String(customer.created_at).slice(0,10)===day;
      const isPromo=/promo|promotion|优惠|体验|特价|促销/i.test(String(a.service_name||''));
@@ -45586,6 +45656,7 @@ let guestCount=1;
        current.minutes+=workedMinutes;
        // Every actual appointment contributes its treatment minutes to the fair AUTO rotation.
        current.rotationMinutes+=workedMinutes;
+       if(ndRotationTreatment(a.service_name)===treatment)current.treatmentMinutes=(current.treatmentMinutes||0)+workedMinutes;
        if((isNew?'new':isPromo?'promo':'regular')===category){current.category++;current.categoryMinutes+=workedMinutes;}
        stats.set(id,current);
      }
@@ -45602,11 +45673,7 @@ let guestCount=1;
      // Balance new/promo/original-price minutes, then all actual work.
      // Weighted lamp credits are a tie-breaker after actual work minutes.
      const minuteGap=x.rotationMinutes-y.rotationMinutes;
-     // With similar work minutes, give ordinary customers to staff who have
-     // received fewer special-request bookings, preventing popular traits
-     // from monopolizing AUTO while preserving basic time fairness.
-     if(!wantedTraits.length&&Math.abs(minuteGap)<=30&&x.requested!==y.requested)return x.requested-y.requested;
-     return minuteGap||x.total-y.total||x.categoryMinutes-y.categoryMinutes||x.minutes-y.minutes||String(a).localeCompare(String(b));
+     return minuteGap||(x.treatmentMinutes||0)-(y.treatmentMinutes||0)||x.total-y.total||x.categoryMinutes-y.categoryMinutes||(x.requested||0)-(y.requested||0)||String(a).localeCompare(String(b));
    });
  }
  function fillWorkerOptions(sel,index){
@@ -57348,5 +57415,6 @@ html:root body dialog.nd-exclusion-dialog[open] [data-excluded-list] {height:aut
 .nd-ref-sheet button[aria-pressed=true]{background:#634c3b;color:white}
 .nd-ref-sheet summary{cursor:pointer;padding:10px 0;font-weight:650}
 .nd-ref-sheet .ref-empty{text-align:center;color:#897868}
-</style><script src="assets/referrals.js"></script><style>.ndbs .nd-settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ndbs .nd-settings-grid button{padding:12px;border:1px solid #ded2c2;border-radius:12px;background:#fffdfa;color:#573f30;text-align:center}.ndbs .nd-settings-heading{margin:16px 0 8px;font-size:14px}.ndbs [data-save][hidden]{visibility:hidden}</style></body>
+</style><script src="assets/referrals.js"></script><style>.ndbs .nd-settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ndbs .nd-settings-grid button{padding:12px;border:1px solid #ded2c2;border-radius:12px;background:#fffdfa;color:#573f30;text-align:center}.ndbs .nd-settings-heading{margin:16px 0 8px;font-size:14px}.ndbs [data-save][hidden]{visibility:hidden}.nd-staff-score-slider{display:grid!important;grid-template-columns:minmax(4em,auto) minmax(55px,1fr) 4em;align-items:center;gap:8px;width:100%!important;grid-column:1/-1;padding:8px 0}.nd-staff-score-slider input[type=range]{width:100%!important;min-width:0}.nd-staff-score-slider output{text-align:right}
+</style></body>
 </html>
