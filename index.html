@@ -40975,7 +40975,7 @@ async function showWallet161(c,i,balance){
  const read=async q=>{const r=await within(q,6500);if(r.error)throw r.error;return r.data;};const tile=(n,v,d='')=>`<article><strong>${esc(n)}</strong><b>${esc(v)}</b><small>${esc(d)}</small></article>`;
  try{if(!db())throw Error('云端未连接');let html='';
  if(i===2||i===3||i===4){const links=await read(db().from('nd_pro_beta_member_links').select('member_id').eq('beta_customer_id',String(c.id)).limit(2));if(links?.length!==1)throw Error('会员权益关联尚未核实');const rows=await read(db().from('nd_pro_beta_member_entitlements').select('*').eq('member_id',links[0].member_id).limit(1000));const match=i===2?/voucher|coupon|package/i:i===3?/member.?card|membership|annual.?card|会员卡|年卡/i:/gift/i;const type=e=>[e.type,e.entitlement_type,e.benefit_type,e.item_type].join(' ');const n=e=>e.card_name||e.item_name||e.service_name||e.name||name;const min=e=>window.nd174Minutes(n(e),e.duration_minutes||e.duration);html=(rows||[]).filter(e=>match.test(type(e))&&(i!==2||!/gift|member.?card|membership/i.test(type(e)))).sort((a,b)=>min(b)-min(a)).map(e=>tile(n(e),String(e.remaining_sessions??e.remaining_quantity??e.balance??'—'),e.cancelled_at?'已取消':e.valid_until?'有效期 '+String(e.valid_until).slice(0,10):String(e.status||''))).join('');if(rows?.length===1000)html+='<p>仅显示前1000条记录</p>';}
- else {const ctx=await read(db().rpc('nd_pro_beta_customer_context',{p_customer_id:String(c.id)}));if(ctx?.member_linked!==true||ctx.member_id==null||String(ctx.customer_id)!==String(c.id))throw Error('会员关联未核实');if(i===5)throw Error('推荐金账户接口尚未核实');const rows=await read(db().from('nd_pro_beta_wallet_ledger').select('*').eq('member_id',ctx.member_id).eq('account_type','POINTS').order('created_at',{ascending:false}).limit(500));html=(rows||[]).map(e=>tile(e.note||e.event_type||name,String(e.amount_change??'—'),String(e.created_at||'').slice(0,10))).join('');}
+ else {const ctx=await read(db().rpc('nd_pro_beta_customer_context',{p_customer_id:String(c.id)}));if(ctx?.member_linked!==true||ctx.member_id==null||String(ctx.customer_id)!==String(c.id))throw Error('会员关联未核实');if(i===5)throw Error('推荐金账户接口尚未核实');const rows=await read(db().from('nd_pro_beta_wallet_ledger').select('*').eq('member_id',ctx.member_id).eq('account_type',i===0?'CREDIT':'POINTS').order('created_at',{ascending:false}).limit(500));html=(rows||[]).map(e=>tile(e.note||e.event_type||name,String(e.amount_change??'—'),String(e.created_at||'').slice(0,10))).join('');}
  if(target.isConnected)target.innerHTML=html||'<p>暂无匹配记录</p>';
  }catch(e){if(target.isConnected)target.textContent='读取失败：'+(e.message||e);}
 }
@@ -41035,6 +41035,21 @@ async function saveMemberWidget(id,key,value,append){
  content[key]=append?[content[key]||'',`[${stamp}] ${value}`].filter(Boolean).join('\n\n'):value;
  const saved=await db().from('nd_pro_beta_member_widgets').upsert({customer_id:id,layout:current.data?.layout||['activity','photos'],content,updated_by:auth.data.user.id,updated_at:new Date().toISOString()},{onConflict:'customer_id'});if(saved.error)throw saved.error;
 }
+window.ndReadMemberWallet=async function(client,customerId){
+ const {data:ctx,error}=await client.rpc('nd_pro_beta_customer_context',{p_customer_id:String(customerId)});
+ if(error)throw error;
+ const linked=ctx?.member_linked===true&&ctx.member_id!=null&&String(ctx.customer_id)===String(customerId);
+ const wallet={ctx,linked,verified:false,empty:false,credit:null,points:null};
+ if(!linked||ctx.member_active!==true)return wallet;
+ const check=await client.from('nd_pro_beta_wallet_verifications').select('status').eq('member_id',ctx.member_id).in('status',['verified','blocked']).limit(2);
+ if(check.error||!Array.isArray(check.data)||check.data.some(row=>row.status==='blocked'))return wallet;
+ wallet.verified=ctx.spendable_balance_verified===true||(check.data.length===1&&check.data[0].status==='verified');
+ wallet.empty=!wallet.verified&&ctx.wallet_entries===0;
+ const amount=v=>v!=null&&v!==''&&Number.isFinite(Number(v))?Number(v):null;
+ wallet.credit=wallet.verified?amount(ctx.credit_ledger_total):wallet.empty?0:null;
+ wallet.points=wallet.verified?amount(ctx.points_ledger_total):wallet.empty?0:null;
+ return wallet;
+};
 async function loadMemberBalances(c,profile,key){
  if(!db())return;const panel=body.querySelector('.nmh-money');if(!panel)return;
  const balances={}, numeric=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v));
@@ -41042,14 +41057,16 @@ async function loadMemberBalances(c,profile,key){
  const live=()=>key===loadingId&&!root.hidden&&panel.isConnected;
  const apply=()=>{if(!live())return;for(const [i,k] of ['credit','points','vouchers','cards','gifts','invite'].entries()){const el=panel.querySelectorAll('.nmh-metric b')[i];if(el&&Object.hasOwn(balances,k))el.textContent=balances[k];}};
  const read=async fn=>{try{const r=await within(fn(),6500);if(r.error)throw r.error;return r.data;}catch(e){console.warn('Member wallet read:',e?.message||e);return undefined;}};
- const ctx=await read(()=>db().rpc('nd_pro_beta_customer_context',{p_customer_id:String(c.id)}));if(!live())return;
+ const wallet=await read(async()=>({data:await window.ndReadMemberWallet(db(),c.id)}));if(!live())return;
+ const ctx=wallet?.ctx;
  let links=[],notice='';
- if(ctx?.member_linked===true&&ctx.member_id!=null&&String(ctx.customer_id)===String(c.id)){
+ if(wallet?.linked){
  links=[{member_id:ctx.member_id}];
- const verification=await read(()=>db().from('nd_pro_beta_wallet_verifications').select('status').eq('member_id',ctx.member_id).in('status',['verified','blocked']).limit(2));if(!live())return;
- const verified=ctx.member_active===true&&Array.isArray(verification)&&!verification.some(v=>v.status==='blocked')&&(ctx.spendable_balance_verified===true||(Array.isArray(verification)&&verification.length===1&&verification[0]?.status==='verified'));
- if(verified){if(numeric(ctx.credit_ledger_total))balances.credit=money(ctx.credit_ledger_total);if(numeric(ctx.points_ledger_total))balances.points=number(ctx.points_ledger_total);}
- else if(ctx.member_active===true&&ctx.wallet_entries===0&&Array.isArray(verification)&&!verification.some(v=>v.status==='blocked')){balances.credit=money(0);balances.points=number(0);notice='钱包暂无流水';}
+ if(wallet.verified||wallet.empty){
+  if(wallet.credit!==null)balances.credit=money(wallet.credit);
+  if(wallet.points!==null)balances.points=number(wallet.points);
+  if(wallet.empty)notice='钱包暂无流水';
+ }
  else{notice='钱包未核验，不可作为可用余额。'+(numeric(ctx.credit_ledger_total)?' 储值账面 '+money(ctx.credit_ledger_total):'')+(numeric(ctx.points_ledger_total)?' · 积分账面 '+number(ctx.points_ledger_total):'');}
  }else{notice=ctx?.member_linked===false?'会员尚未关联，请核对会员身份。':'会员云端接口未连接或无权限。';}
  apply();
@@ -44547,12 +44564,12 @@ function ndStaffOnDate(member,day){
  const ended=member.last_working_date||member.resignation_date||member.termination_date||member.employment_end_date;
  return (!started||String(started).slice(0,10)<=day)&&(!ended||String(ended).slice(0,10)>=day);
 }
-function ndServicesForRotation(){
+function ndServicesForRotation(catalog=window.ndUnifiedMenuBridge?.sectionData()||[]){
  // Match the appointment service picker: active cloud services plus CSV service-menu entries.
  const cloud=services.filter(s=>String(s.item_type||'service').toLowerCase()==='service'&&s.is_active!==false&&s.available_for_booking!==false);
  const names=cloud.map(s=>String((lang==='zh'&&s.name_zh)?s.name_zh:s.name_en||s.name_zh||s.name||'').trim());
  const known=new Set(cloud.flatMap(s=>[s.name_en,s.name_zh,s.name].filter(Boolean).map(n=>String(n).trim().toLowerCase())));
- for(const item of (window.ndUnifiedMenuBridge?.sectionData()||[])){if(item.type&&!['service','wellness','promotion','member'].includes(String(item.type).toLowerCase()))continue;const name=String(item.name||'').trim();if(name&&!known.has(name.toLowerCase())){known.add(name.toLowerCase());names.push(name)}}
+ for(const item of catalog){if(item.type&&!['service','wellness','promotion','member'].includes(String(item.type).toLowerCase()))continue;const name=String(item.name||'').trim();if(name&&!known.has(name.toLowerCase())){known.add(name.toLowerCase());names.push(name)}}
  const families=new Map();for(const n of names){if(n&&!/^\d+$/.test(n)){const k=ndSkillKey(n);if(k&&!families.has(k))families.set(k,ndSkillFamily(n));}}return [...families.values()].sort((a,b)=>a.localeCompare(b,'zh'));
 }
 function ndRenderStaffRotation(host){
@@ -44676,20 +44693,29 @@ function ndShowCalendarRating(employee,body){
  const existing=body.querySelector('.nd-calendar-rating-panel');if(existing){existing.remove();body.classList.remove('nd-rating-open');return;}
  const p=window.ndBetaAutoPrefs,id=String(employee.id);
  const panel=document.createElement('section');panel.className='nd-calendar-rating-panel';
- const renderScore=()=>{const a=p?.recordAdjustment(id,'strength')||{positive:0,negative:0,countPositive:0,countNegative:0},b=p?.recordAdjustment(id,'skill')||{positive:0,negative:0,countPositive:0,countNegative:0};panel.innerHTML=`<button type="button" class="nd-rating-back">‹ 返回员工预约</button><h3>${esc(employee.nickname||employee.name)} · 能力评分</h3><div class="nd-rating-score-row"><label>💪 力度基础等级<select data-rating-score="strengthScore">${ndAutoScoreOptions.map(n=>`<option value="${n}" ${ndAutoStrength(id)===n?'selected':''}>${n} / 10</option>`).join('')}</select></label><small>Records：−${a.negative.toFixed(1)}（${a.countNegative}条）</small><strong>有效 ${ndEffectiveStrength(id).toFixed(1)} / 10</strong></div><div class="nd-rating-score-row"><label>⭐ 技术基础等级<select data-rating-score="skillScore">${ndAutoScoreOptions.map(n=>`<option value="${n}" ${ndAutoBaseScore(id,'skillScore')===n?'selected':''}>${n} / 10</option>`).join('')}</select></label><small>好评 +${b.positive.toFixed(1)}（${b.countPositive}条） · 差评 −${b.negative.toFixed(1)}（${b.countNegative}条）</small><strong>有效 ${ndEffectiveSkill(id).toFixed(1)} / 10</strong></div>${p?.recordsReady?'':'<small>Records 暂未读取，请确认数据库读取权限</small>'}<button type="button" class="nd-rating-refresh">刷新 Records 评价</button>`;
+ const renderScore=()=>{const a=p?.recordAdjustment(id,'strength')||{positive:0,negative:0,countPositive:0,countNegative:0},b=p?.recordAdjustment(id,'skill')||{positive:0,negative:0,countPositive:0,countNegative:0};panel.innerHTML=`<button type="button" class="nd-rating-back">‹ 返回员工预约</button><h3>${esc(employee.nickname||employee.name)} · 能力评分</h3><div class="nd-rating-score-row"><label>力度基础等级<select data-rating-score="strengthScore">${ndAutoScoreOptions.map(n=>`<option value="${n}" ${ndAutoStrength(id)===n?'selected':''}>${n} / 10</option>`).join('')}</select></label><small>Records：−${a.negative.toFixed(1)}（${a.countNegative}条）</small><strong>有效 ${ndEffectiveStrength(id).toFixed(1)} / 10</strong></div><div class="nd-rating-score-row"><label>技术基础等级<select data-rating-score="skillScore">${ndAutoScoreOptions.map(n=>`<option value="${n}" ${ndAutoBaseScore(id,'skillScore')===n?'selected':''}>${n} / 10</option>`).join('')}</select></label><small>好评 +${b.positive.toFixed(1)}（${b.countPositive}条） · 差评 −${b.negative.toFixed(1)}（${b.countNegative}条）</small><strong>有效 ${ndEffectiveSkill(id).toFixed(1)} / 10</strong></div>${p?.recordsReady?'':'<small>Records 暂未读取，请确认数据库读取权限</small>'}<button type="button" class="nd-rating-refresh">刷新 Records 评价</button>`;
  // Reuse the existing staff/service exclusion list already enforced by both AUTO assignment paths.
  const layout=document.createElement('div');layout.style.cssText='display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;margin-top:12px';
  const ratingColumn=document.createElement('div');ratingColumn.style.cssText='flex:1 1 225px;min-width:0';
  panel.querySelectorAll('.nd-rating-score-row').forEach(row=>ratingColumn.appendChild(row));
  const exclusions=document.createElement('section');exclusions.style.cssText='flex:1 1 230px;min-width:0;padding:12px;border:1px solid #d8e2f0;background:#f7f9fd;border-radius:14px';
  exclusions.innerHTML=`<strong style="display:block;color:#243b5a;margin-bottom:5px">不会的护理 <span data-excluded-count></span></strong><small style="display:block;color:#64748b;margin-bottom:9px">分类单选，护理可多选。右上角勾选整个分类。勾选后 AUTO 不会排给该员工。</small><div data-excluded-categories style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:9px"></div><input type="search" data-excluded-search placeholder="搜索护理名称" aria-label="搜索不会的护理" style="box-sizing:border-box;width:100%;padding:9px;border:1px solid #ced9e9;border-radius:9px;background:white"><div data-excluded-list style="max-height:260px;overflow:auto;margin-top:8px"></div><small style="display:block;color:#73839b;margin-top:7px">护理排除目前储存在此设备。</small>`;
- const allServiceNames=ndServicesForRotation(),catalog=window.ndUnifiedMenuBridge?.sectionData()||[];
+ const catalog=window.ndUnifiedMenuBridge?.sectionData()||[];
+ const allServiceNames=ndServicesForRotation(catalog);
  const sections=new Map();for(const row of catalog){const name=String(row.name||'').trim().toLowerCase();if(name&&(!sections.has(ndSkillKey(name))||!['PROMOTION','会员卡专享'].includes(row.section)))sections.set(ndSkillKey(name),String(row.section||row.folder||'未分类').trim()||'未分类')}
- const categoryOf=new Map(allServiceNames.map(name=>{const item=services.find(s=>[s.name_zh,s.name_en,s.name].some(value=>ndSkillKey(value)===ndSkillKey(name)));return [name,sections.get(ndSkillKey(name))||String(item?.category_name||item?.category||item?.department||'未分类').trim()||'未分类']}));
+ for(const item of services){
+  const category=String(item.category_name||item.category||item.department||'').trim();
+  if(!category)continue;
+  for(const name of [item.name_zh,item.name_en,item.name].filter(Boolean)){
+   const key=ndSkillKey(name);
+   if(!sections.has(key))sections.set(key,category);
+  }
+ }
+ const categoryOf=new Map(allServiceNames.map(name=>[name,sections.get(ndSkillKey(name))||'未分类']));
  const categories=[...new Set(categoryOf.values())].sort((a,b)=>a.localeCompare(b,'zh'));let selectedCategory=null;
  const exclusionSearch=exclusions.querySelector('[data-excluded-search]'),exclusionCats=exclusions.querySelector('[data-excluded-categories]'),exclusionList=exclusions.querySelector('[data-excluded-list]');const filteredNames=()=>{const search=exclusionSearch.value.trim().toLowerCase();return allServiceNames.filter(name=>name.toLowerCase().includes(search)&&(!selectedCategory||selectedCategory===categoryOf.get(name)))};
  const drawExclusions=()=>{const names=filteredNames(),excludedKeys=new Set((ndExclusions()[String(id)]||[]).map(ndSkillKey)),isExcluded=n=>excludedKeys.has(ndSkillKey(n));exclusions.querySelector('[data-excluded-count]').textContent='('+allServiceNames.filter(name=>isExcluded(name)).length+')';const cats=exclusionCats;cats.style.cssText='display:flex;flex-direction:column;gap:3px';cats.replaceChildren();for(const category of [null,...categories]){const items=allServiceNames.filter(n=>!category||categoryOf.get(n)===category);const card=document.createElement('div');card.className='nd-skill-category'+(selectedCategory===category?' chosen':'');const btn=document.createElement('button');btn.type='button';btn.textContent=(category||'全部')+' · '+items.filter(n=>isExcluded(n)).length;btn.style.cssText='width:100%;height:100%;padding:4px 23px 4px 5px;font-size:12px;background:transparent;border:0;overflow:hidden;overflow-wrap:anywhere';btn.onclick=()=>{selectedCategory=category;drawExclusions()};const check=document.createElement('input');check.type='checkbox';check.style.cssText='position:absolute;right:5px;top:4px;width:14px;height:14px;margin:0';check.checked=items.length>0&&items.every(n=>isExcluded(n));check.indeterminate=!check.checked&&items.some(n=>isExcluded(n));check.setAttribute('aria-label','勾选整个分类 '+(category||'全部'));check.onchange=()=>{for(const n of items)if(isExcluded(n)!==check.checked&&!ndSetExcluded(id,n,check.checked))break;drawExclusions()};card.append(btn,check);cats.append(card);}
- const list=exclusionList;list.replaceChildren();let lastCategory;for(const name of names.sort((a,b)=>categoryOf.get(a).localeCompare(categoryOf.get(b),'zh')||a.localeCompare(b,'zh'))){const category=categoryOf.get(name);if(category!==lastCategory){const heading=document.createElement('h4');heading.textContent=category;list.append(heading);lastCategory=category;}const row=document.createElement('label');row.className='nd-exclusion-item';const input=document.createElement('input');input.type='checkbox';input.checked=isExcluded(name);const text=document.createElement('span');text.className='nd-exclusion-name';text.textContent=name;const item=catalog.find(x=>String(x.name||'').trim()===name)||services.find(x=>[x.name,x.name_zh,x.name_en].includes(name));const meta=document.createElement('small');const mins=Number(item?.duration||item?.duration_minutes||0);meta.textContent=categoryOf.get(name)+(mins>0?' · '+mins+' MIN':'');row.append(text,input);list.append(row);input.onchange=()=>{if(!ndSetExcluded(id,name,input.checked))input.checked=!input.checked;drawExclusions()};}if(!names.length)list.textContent='暂无护理项目';};
+ const list=exclusionList;list.replaceChildren();let lastCategory;for(const name of names.sort((a,b)=>categoryOf.get(a).localeCompare(categoryOf.get(b),'zh')||a.localeCompare(b,'zh'))){const category=categoryOf.get(name);if(category!==lastCategory){const heading=document.createElement('h4');heading.textContent=category;list.append(heading);lastCategory=category;}const row=document.createElement('label');row.className='nd-exclusion-item';const input=document.createElement('input');input.type='checkbox';input.checked=isExcluded(name);const text=document.createElement('span');text.className='nd-exclusion-name';text.textContent=name;row.append(text,input);list.append(row);input.onchange=()=>{if(!ndSetExcluded(id,name,input.checked))input.checked=!input.checked;drawExclusions()};}if(!names.length)list.textContent='暂无护理项目';};
  exclusions.querySelector('[data-excluded-search]').oninput=drawExclusions;drawExclusions();const exclusionDialog=document.createElement('dialog');exclusionDialog.className='nd-exclusion-dialog';const exclusionTitle=document.createElement('header');exclusionTitle.textContent='不会的护理';exclusionTitle.tabIndex=-1;exclusionTitle.autofocus=true;exclusionDialog.append(exclusionTitle);const exclusionBody=document.createElement('div');exclusionBody.className='nd-skill-body';const employeeLabel=document.createElement('div');employeeLabel.className='nd-skill-employee';employeeLabel.textContent=employee.nickname||employee.name;exclusionDialog.append(employeeLabel);const search=exclusions.querySelector('[data-excluded-search]');const catsNode=exclusions.querySelector('[data-excluded-categories]');const listNode=exclusions.querySelector('[data-excluded-list]');exclusionDialog.append(search);exclusionBody.append(catsNode,listNode);exclusionDialog.append(exclusionBody);exclusions.querySelectorAll('small').forEach(x=>x.remove());const exclusionDone=document.createElement('button');exclusionDone.type='button';exclusionDone.textContent='保存';exclusionDone.onclick=()=>exclusionDialog.close();exclusionDialog.append(exclusionDone);exclusions.append(exclusionDialog);const exclusionOpen=document.createElement('button');exclusionOpen.type='button';exclusionOpen.textContent='选择护理 ›';exclusionOpen.onclick=()=>{exclusionDialog.showModal();drawExclusions()};exclusions.append(exclusionOpen);layout.append(ratingColumn,exclusions);panel.querySelector('h3').after(layout);
  panel.querySelector('.nd-rating-back')?.remove();
  panel.querySelectorAll('[data-rating-score]').forEach(s=>s.onchange=async()=>{const key=s.dataset.ratingScore,value=Number(s.value);s.disabled=true;try{await p.save('staff',id,{abilities:{...(ndAutoAbilities()[id]||{}),[key]:value}});renderScore();}catch(err){stat('评分保存失败：'+err.message,true);s.disabled=false;renderScore()}});
@@ -46970,16 +46996,10 @@ const close=()=>{if(modal.ndSaleToken!==saleToken)return;if(!paymentSucceeded&&t
  }
  render();
  if(c?.id){void (async()=>{
-  const {data:ctx,error}=await db.rpc('nd_pro_beta_customer_context',{p_customer_id:String(c.id)});
-  if(error||ctx?.member_linked!==true||ctx.member_active!==true||!ctx.member_id||String(ctx.customer_id)!==String(c.id))return;
-  const check=await db.from('nd_pro_beta_wallet_verifications').select('status').eq('member_id',ctx.member_id).in('status',['verified','blocked']).limit(2);
-  if(check.error||!Array.isArray(check.data)||check.data.some(row=>row.status==='blocked'))return;
-  if(ctx.spendable_balance_verified!==true&&!(check.data.length===1&&check.data[0].status==='verified'))return;
+  const wallet=await window.ndReadMemberWallet(db,c.id);
   if(modal.hidden||modal.ndSaleToken!==saleToken)return;
-  const points=ctx.points_ledger_total;
-  const credit=ctx.credit_ledger_total;
-  if(points!=null&&points!==''&&Number.isFinite(Number(points)))verifiedPoints=Number(points);
-  if(credit!=null&&credit!==''&&Number.isFinite(Number(credit)))verifiedCredit=Number(credit);
+  verifiedPoints=wallet.points;
+  verifiedCredit=wallet.credit;
   render();
  })().catch(e=>console.warn('Member points unavailable:',e?.message));}
  if(c?.id){void (async()=>{try{const r=await db.from('nd_pro_beta_customer_profiles').select('*').eq('customer_id',c.id).maybeSingle();if(r.error)throw r.error;if(modal.hidden||modal.ndSaleToken!==saleToken)return;customerProfile=r.data;render();}catch(e){console.warn('Member profile unavailable:',e?.message||e);}})();}
