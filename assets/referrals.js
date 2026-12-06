@@ -103,7 +103,7 @@
         tableRows(()=>db.from(links).select(join('referred_member_id')).eq('referrer_member_id',id).order('id')),
         tableRows(()=>db.from(requests).select('id,person:'+memberTable+'!referred('+person+')').eq('referrer',id).eq('status','pending').order('id'))
       ]);
-      ui.replaceChildren();const ref=section(ui,'推荐人');
+      ui.replaceChildren();await profileAccount(ui,id,db);const ref=section(ui,'推荐人');
       if(up||staff||ctx.referrer_member_id){
         ref.append(node('strong',up?.person?name(up.person):ctx.referrer_name||staff||'已绑定推荐人'));
         if(up?.created_at)ref.append(node('small','自 '+up.created_at.slice(0,10)));
@@ -121,74 +121,72 @@
 
     }catch(e){showError(ui,e,reload);}
   };
+  const money = amount => 'RM '+Number(amount).toFixed(2);
+  const accountTitle = kind => kind==='STAFF'?'员工邀请金':'会员邀请金';
+  function accountDetail(host,a,kind,back){
+    host.replaceChildren();
+    if(back)host.append(action('‹ 推荐账户',back));
+    const card=section(host,a.name);
+    card.append(node('small',accountTitle(kind)+'余额'),node('strong',a.owner==null?'待关联':money(a.total-a.paid),'invite-balance'),
+      node('p','累计 '+money(a.total)+'　·　已发 '+money(a.paid)));
+    const people=section(host,'推荐的人 · '+a.people.length);
+    for(const person of a.people)people.append(node('p',person||'未命名'));
+    if(!a.people.length)people.append(node('small','暂无推荐'));
+    const ledger=section(host,'邀请金流水');
+    for(const row of a.ledger){
+      const line=node('article',null,'invite-line');
+      line.append(node('strong',row.person||'顾客'),node('span','＋'+money(row.amount)),node('small',row.day));
+      for(const item of row.items||[]){
+        line.append(node('p',(item.item_name||'项目')+'　'+money(item.actual_amount)+'　·　邀请金 '+money(item.commission_amount)));
+      }
+      ledger.append(line);
+    }
+    for(const row of a.payments)ledger.append(node('p',row.paid_at.slice(0,10)+'　已发 '+money(row.amount)+'　'+row.reference));
+    if(!a.ledger.length&&!a.payments.length)ledger.append(node('small','暂无流水'));
+  }
+  async function profileAccount(host,id,db){
+    const res=await read(db.rpc('ndacc_invite_accounts',{p_kind:'CUSTOMER',p_profile:id}));
+    const box=section(host,accountTitle(res.kind));
+    if(res.unlinked){box.append(node('p','员工资料待关联'));return;}
+    const a=res.accounts[0];
+    if(!a)return;
+    box.append(node('strong',money(a.total-a.paid),'invite-balance'));
+    box.append(action('查看账户 · '+a.people.length+' 人',()=>accountDetail(box,a,res.kind,()=>{box.remove();profileAccount(host,id,db).catch(e=>showError(host,e,()=>profileAccount(host,id,db)));})));
+  }
   const originalAdmin=window.nd186ReferralAdmin;
   window.nd186ReferralAdmin=(root,db,options={})=>{
     if(options.alertOnly)return originalAdmin(root,db,options);
     const ui=node('div',null,'nd-ref-sheet');root.replaceChildren(ui);
-    let staff=false,pending=true;
-    function draw(){
-      const output=node('div');
+    let kind='STAFF', pending=false;
+    async function draw(){
       ui.replaceChildren();
-      for(const [labels,flags,set] of [
-        [['未审核','已审核'],[pending,!pending],i=>pending=!i],
-        [['会员推荐','员工推荐'],[!staff,staff],i=>staff=!!i]
+      for(const [labels,index,select] of [
+        [['员工邀请金','会员邀请金'],kind==='STAFF'?0:1,i=>kind=i?'CUSTOMER':'STAFF'],
+        [['已审核','未审核'],Number(pending),i=>pending=!!i]
       ]){
         const bar=node('div',null,'ref-tabs');
-        labels.forEach((t,i)=>{const b=action(t,()=>{set(i);draw();});b.setAttribute('aria-pressed',flags[i]);bar.append(b);});ui.append(bar);
+        labels.forEach((label,i)=>{const b=action(label,()=>{select(i);draw();});b.setAttribute('aria-pressed',String(index===i));bar.append(b);});ui.append(bar);
       }
-      ui.append(output);load(output,staff,pending).catch(e=>showError(output,e,draw));
-    }
-    async function load(out,isStaff,isPending){
-      const entries=[];
-      out.textContent='读取中…';
-      const kind=isStaff?'STAFF':'CUSTOMER';
-      const legacy=await pages(async(start,size)=>{
-        const data=await read(db.rpc('ndacc_legacy_referral_review_list_v216',{p_referrer_type:kind,p_review_status:isPending?'PENDING_REVIEW':null,p_limit:size,p_offset:start}));
-        return data.records;
-      }).catch(e=>{entries.legacyError=e;return [];});
-      for(const x of legacy){
-        if(!isPending&&x.review_status==='PENDING_REVIEW')continue;
-        const id=isStaff?x.proposed_employee_id:x.proposed_referrer_member_id;
-        entries.push({id,label:x.employee_nickname||x.referrer_member_name||x.original_referrer_name,who:x.referred_member_name||x.original_referred_name,state:x.review_status});
-      }
-      if(isStaff){
-        for(const status of isPending?['pending']:['approved','rejected']){
-          const data=await pages((start,size)=>read(db.rpc('ndacc_referral_review_list',{p_status:status,p_limit:size,p_offset:start})),50);
-          for(const x of data)entries.push({id:x.employee_id,label:x.inviter_name,who:x.customer_name,state:status,open:()=>window.nd187OpenReview(db,x.id)});
+      const out=node('section','读取中…','invite-list');ui.append(out);
+      try{
+        const res=await read(db.rpc('ndacc_invite_accounts',{p_kind:kind,p_pending:pending}));
+        if(!out.isConnected)return;
+        out.replaceChildren();
+        for(const a of res.accounts){
+          const b=action('',()=>accountDetail(ui,a,res.kind,draw));b.className='invite-account';
+          const left=node('span');left.append(node('strong',a.name),node('small','推荐 '+a.people.length+' 人'));
+          const right=node('span');right.append(node('small','余额'),node('strong',a.owner==null?'待关联':money(a.total-a.paid)));
+          b.append(left,right,node('span','›'));out.append(b);
         }
-      }else{
-        const data=await tableRows(()=>db.from(requests).select('*,source:'+memberTable+'!referrer('+person+'),target:'+memberTable+'!referred('+person+')').in('status',isPending?['pending']:['rejected']).order('id'));
-        for(const x of data)entries.push({id:x.referrer,label:name(x.source),who:name(x.target),state:x.status,review:isPending?x:null});
-      }
-      if(!isPending){
-        const table=isStaff?'nd_pro_beta_staff_referrals':links;
-        const ref=isStaff?'referrer_employee_id':'referrer_member_id';
-        const source=isStaff?'source:employees!referrer_employee_id(name,nickname)':'source:'+memberTable+'!referrer_member_id('+person+')';
-        const data=await tableRows(()=>db.from(table).select(ref+','+source+',target:'+memberTable+'!referred_member_id('+person+')').order('id'));
-        for(const x of data)entries.push({id:x[ref],label:isStaff?(x.source?.nickname||x.source?.name):name(x.source),who:name(x.target),state:'bound'});
-      }
-      const groups=new Map();
-      for(const x of entries){
-        const key=x.id==null?'unmatched:'+x.label:String(x.id);
-        if(!groups.has(key))groups.set(key,[]);groups.get(key).push(x);
-      }
-      out.replaceChildren();
-      const accounts=node('details',null,'ref-section');
-      accounts.append(node('summary','推荐户口（'+[...groups.keys()].filter(k=>!k.startsWith('unmatched:')).length+'）'));
-      out.append(accounts);
-      if(entries.legacyError)out.append(node('small','历史推荐记录未能读取 · '+entries.legacyError.message));
-      for(const rows of groups.values()){
-        const group=node('details');group.append(node('summary',(rows[0].label||'姓名不可见')+(rows[0].id==null?' · 待匹配':'')+'（'+rows.length+'）'));accounts.append(group);
-        for(const x of rows){
-          const st={pending:'未审核',approved:'已通过',bound:'已绑定',rejected:'已拒绝',PENDING_REVIEW:'历史待审核'}[x.state]||x.state;
-          group.append(node('p',(x.who||'未命名')+' · '+st));
-        }
-      }
-      if(!groups.size)accounts.append(node('p','暂无记录'));
-      rules(section(out,'邀请佣金类别'),isStaff);
+        if(!res.accounts.length)out.append(node('p',pending?'暂无待审核邀请':'暂无推荐账户'));
+      }catch(e){showError(out,e,draw);}
     }
     draw();
   };
+  const style=node('style');
+  style.textContent='.invite-list{display:grid;gap:8px}.nd-ref-sheet .invite-account{display:grid!important;grid-template-columns:minmax(0,1fr) auto 12px;align-items:center;gap:12px;width:100%;padding:14px!important;border:1px solid #e5ddd2;border-radius:15px;background:#fffdf9;color:#534637;text-align:left}.invite-account span{min-width:0}.invite-account span:nth-child(2){text-align:right}.invite-account strong,.invite-account small,.invite-balance{display:block;overflow-wrap:anywhere}.invite-account small,.invite-line small{color:#766c61;font-size:12px}.invite-balance{font-size:24px;font-variant-numeric:tabular-nums}.invite-line{display:grid;grid-template-columns:1fr auto;gap:4px;padding:10px 0;border-bottom:1px solid #e7e0d7}.invite-line p,.invite-line small{grid-column:1/-1;margin:0}';
+  document.head.append(style);
+
 })();
 
 (()=>{const css=document.createElement('style');css.textContent='dialog.nd-member-quick:has(.member-referral-sheet){margin:auto auto 0;width:min(100%,600px);max-width:100%;height:92dvh;max-height:92dvh;box-sizing:border-box;border-radius:24px 24px 0 0;background:#f5f2ee}dialog.nd-member-quick:has(.member-referral-sheet)>header{position:relative;display:flex;align-items:center;justify-content:center;min-height:48px}dialog.nd-member-quick:has(.member-referral-sheet)>header button{position:absolute;left:0;right:auto}.member-referral-sheet .ref-section>p{overflow-wrap:anywhere}.member-referral-sheet .ref-section{border-radius:18px;padding:16px;background:#fff;margin:12px 0}.member-referral-sheet .ref-section h4{margin:0 0 10px}.member-referral-sheet button{min-height:42px;text-align:left;border-radius:12px}.member-referral-sheet .ref-empty{text-align:center;padding:18px;color:#776e65}';document.head.append(css)})();
