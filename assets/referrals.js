@@ -180,12 +180,6 @@
         for(const x of rows){
           const st={pending:'未审核',approved:'已通过',bound:'已绑定',rejected:'已拒绝',PENDING_REVIEW:'历史待审核'}[x.state]||x.state;
           group.append(node('p',(x.who||'未命名')+' · '+st));
-          if(x.open&&x.state==='pending')group.append(action('查看审核申请',x.open));
-          if(x.review)for(const approve of [true,false])group.append(action(approve?'通过':'拒绝',async()=>{
-            if(!confirm('确认'+(approve?'通过':'拒绝')+'该推荐申请？'))return;
-            try{await read(db.rpc('ndacc_review_member_referral',{p_request:x.review.id,p_approve:approve}));draw();}
-            catch(e){group.append(node('p',e.message));}
-          }));
         }
       }
       if(!groups.size)accounts.append(node('p','暂无记录'));
