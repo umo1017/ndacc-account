@@ -72,7 +72,10 @@
   }
   filter=kind==='wait'?'waiting':'';const refresh=()=>list().catch(e=>msg.textContent=e.message);back.onclick=()=>detail?refresh():dlg.close();branch.onchange=refresh;refresh()
  }
- function mount(){const grid=document.querySelector('.ndp-home .ndp-quick');if(!grid||grid.querySelector('[data-desk]'))return;for(const [k,title] of Object.entries(titles)){const b=element('button','',grid);b.className='ndp-tool';b.dataset.desk=k;const glyph=element('span',{quote:'≡',delivery:'↗',wait:'◷'}[k],b);glyph.className='ndp-icon';element('strong',title,b);b.onclick=()=>open(k)}}
+ function mount(){const grid=document.querySelector('.ndp-home .ndp-quick');if(!grid)return;
+  const hiddenRoutes=['route_data_group','route_catalog_group','route_room_calendar','route_hours'];
+  for(const key of hiddenRoutes)grid.querySelector('[data-quick="'+key+'"]')?.remove();
+  if(grid.querySelector('[data-desk]'))return;for(const [k,title] of Object.entries(titles)){const b=element('button','',grid);b.className='ndp-tool';b.dataset.desk=k;const glyph=element('span',{quote:'≡',delivery:'↗',wait:'◷'}[k],b);glyph.className='ndp-icon';element('strong',title,b);b.onclick=()=>open(k)}}
  const css=element('style');css.textContent='.nd-desk{box-sizing:border-box;width:min(96vw,580px);max-height:90dvh;border:1px solid #ddd2c5;border-radius:20px;padding:16px;color:#493a2e;background:#faf8f4}.nd-desk::backdrop{background:#30282066}.nd-desk header,.nd-desk .desk-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.nd-desk header{justify-content:space-between}.nd-desk button,.nd-desk select,.nd-desk input{border:1px solid #d8cdbf;background:white;color:inherit;border-radius:9px;padding:9px;margin:3px}.nd-desk label,.nd-desk small{display:block;margin:8px 0}.nd-desk label input{display:block;width:95%}.nd-desk article{background:white;padding:12px;margin:8px 0;border-radius:12px}.nd-desk [aria-pressed=true]{background:#66503e;color:white}';document.head.append(css);
  const root=document.getElementById('ndProContent');if(root){new MutationObserver(mount).observe(root,{childList:true,subtree:true});mount()}
 })();
