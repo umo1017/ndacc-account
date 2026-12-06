@@ -13,7 +13,14 @@ html body #ndProBetaPage#ndProBetaPage .nd-attendance-v107,html body #ndProBetaP
 </style>
 <style id="nd113-history-style">.nd113-history{max-width:740px;margin:auto;padding:12px 14px 40px;background:#f7f4f0;color:#4c362b;font:14px/1.4 system-ui,sans-serif}.nd113-history header,.nd113-date{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;text-align:center;gap:6px;margin-bottom:12px}.nd113-history header strong{font-size:16px}.nd113-history button,.nd113-history select,.nd113-history input{font:inherit;color:inherit;box-sizing:border-box;min-width:0}.nd113-history header button,.nd113-date button{border:1px solid #e6ddd2;background:#fff;border-radius:12px;height:44px;font-size:20px}.nd113-date input,.nd113-history select{width:100%;min-width:0;height:44px;border:1px solid #e6ddd2;border-radius:12px;background:white;text-align:center}.nd113-history>small{display:block;color:#897765;margin:9px 0;font-size:11px}.nd113-history h3{font-size:13px;color:#897765;margin:16px 4px 7px}.nd113-history article,.nd113-history [data-hdetail]{border:1px solid #e6ddd2;background:#fff;border-radius:15px;overflow:hidden;padding:0 12px}.nd113-history article button{display:grid;grid-template-columns:30px minmax(0,1fr) auto 12px;align-items:center;gap:10px;width:100%;min-height:54px;padding:9px 0;border:0;border-bottom:1px solid #f0ebe5;background:transparent;text-align:left;box-shadow:none}.nd113-history article button:last-child{border:0}.nd113-history i{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:#efe8de;color:#87694e;font-style:normal}.nd113-history b{font-size:13px;color:#996f53;font-variant-numeric:tabular-nums}.nd113-history em{font-style:normal;color:#a58e77}.nd113-history [data-hdetail]{margin-top:12px;padding:12px}.nd113-history [data-hdetail] button{display:block;width:100%;min-height:36px;background:#f7f4f0;border:0;margin:4px 0;border-radius:8px}.nd113-history [hidden]{display:none!important}</style>
 
-<script id="nd174-card-display">(()=>{window.nd174Minutes=(name,stored)=>{const raw=String(name||'');const m=raw.match(/(\d+(?:\.\d+)?)\s*(MIN(?:UTE)?S?\b|分钟|分鐘|小时|小時|H(?:OU)?RS?\b)/i);if(m)return Math.round(Number(m[1])*(/^(?:H|小时|小時)/i.test(m[2])?60:1));return Math.max(0,Number(stored)||0)};window.nd174CardFamily=name=>{const n=String(name||'');const rules=[[/皇家|royal/i,'皇家护理'],[/综合|綜合|comprehensive/i,'综合护理'],[/足疗|足療|脚底|腳底|foot/i,'足底按摩'],[/中泰|thai/i,'中泰式按摩'],[/指压|指壓|acupressure/i,'经络指压'],[/精油|aromatherapy/i,'精油按摩']];const hits=rules.filter(([r])=>r.test(n)).map(x=>x[1]);return hits.length>1?hits.join(' / '):hits[0]||'其他会员卡'};})();</script>
+<script id="nd174-card-display">(()=>{window.nd174Minutes=(name,stored)=>{
+  const raw=String(name||'');
+  const hours=raw.match(/(\d+(?:\.\d+)?)\s*(?:小时|小時|h(?:ours?|rs?)?(?![a-z]))/i);
+  const minutes=raw.match(/(\d+(?:\.\d+)?)\s*(?:分钟|分鐘|m(?:in(?:ute)?s?)?(?![a-z]))/i);
+  if(hours||minutes)return Math.round(Number(hours?.[1]||0)*60+Number(minutes?.[1]||0));
+  const fallback=Number(stored);
+  return Number.isFinite(fallback)?Math.max(0,fallback):0;
+};window.nd174CardFamily=name=>{const n=String(name||'');const rules=[[/皇家|royal/i,'皇家护理'],[/综合|綜合|comprehensive/i,'综合护理'],[/足疗|足療|脚底|腳底|foot/i,'足底按摩'],[/中泰|thai/i,'中泰式按摩'],[/指压|指壓|acupressure/i,'经络指压'],[/精油|aromatherapy/i,'精油按摩']];const hits=rules.filter(([r])=>r.test(n)).map(x=>x[1]);return hits.length>1?hits.join(' / '):hits[0]||'其他会员卡'};})();</script>
 <script id="nd-v140-gender-avatar">
 (()=>{'use strict';const cache=new Map(),pending=new Map();const normalize=v=>{v=String(v??'').trim().toLowerCase();return ['male','m','男','男性'].includes(v)?'male':['female','f','女','女性'].includes(v)?'female':'neutral';};
 const paths={male:'M15 3h6v6 M21 3l-7.1 7.1 M16 14a6 6 0 1 1-12 0 6 6 0 0 1 12 0',female:'M18 8a6 6 0 1 1-12 0 6 6 0 0 1 12 0 M12 14v8 M8 18h8',neutral:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21v-2a8 8 0 0 1 16 0v2'};
@@ -23200,44 +23207,9 @@ async function settlementAllBranchesForMonth(monthDate){
       .filter(name=>name&&String(name).toLowerCase()!=='collaboration')
   )];
 
+  if(!names.length) throw Error("No reporting branches available");
   const rows=[];
-  for(const outlet of names){
-    try{
-      rows.push(await settlementDynamicBranchMonth(outlet,monthDate));
-    }catch(err){
-      console.warn("Report branch summary failed:",outlet,err);
-      // Still show the new branch in Report even if it has no transactions yet.
-      const expenseRecord=await settlementEffectiveExpenseRecord(outlet,monthDate).catch(()=>null);
-      const exp=settlementExpenseRecordTotals(expenseRecord);
-      const total=Number(exp.manual_expenses||0)+Number(exp.project_expenses||0);
-      rows.push({
-        outlet,
-        revenue:0,
-        salary:0,
-        salary7:0,
-        salary14:0,
-        epf_total:0,
-        socso_eis_total:0,
-        taxpcb:0,
-        petty_cash:0,
-        rent:Number(expenseRecord?.rent||0),
-        water:Number(expenseRecord?.water||0),
-        electricity:Number(expenseRecord?.electricity||0),
-        internet:Number(expenseRecord?.internet||0),
-        advertising:Number(expenseRecord?.advertising||0),
-        maintenance:Number(expenseRecord?.maintenance||0),
-        secretary_fee:Number(expenseRecord?.secretary_fee||0),
-        machine_fee:Number(expenseRecord?.machine_fee||0),
-        tax:Number(expenseRecord?.tax||0),
-        sst:Number(exp.sst||0),
-        other_amount:Number(expenseRecord?.other_amount||0),
-        manual_expenses:Number(exp.manual_expenses||0),
-        project_expenses:Number(exp.project_expenses||0),
-        total_expenses:+total.toFixed(2),
-        profit:+(-total).toFixed(2)
-      });
-    }
-  }
+  for(const outlet of names) rows.push(await settlementDynamicBranchMonth(outlet,monthDate));
   return rows;
 }
 
@@ -23249,11 +23221,18 @@ async function loadSettlementTotalMonth(){
   }
   const month=(monthEl?.value||settlementCurrentMonth())+"-01";
 
-  // Re-read outlets so newly added branches appear immediately.
-  await loadSettlementOutlets();
-  const rows=await settlementAllBranchesForMonth(month);
-
   const root=document.getElementById("settlementTotalMonthTable");
+  let rows;
+  try{
+    rows=await settlementAllBranchesForMonth(month);
+  }catch(error){
+    for(const id of ["settlementTotalMonthProfit","settlementDetailedExpenseTotal"]){
+      const el=document.getElementById(id);if(el)el.textContent="—";
+    }
+    document.getElementById("settlementDetailedExpenseTable")?.replaceChildren();
+    if(root)root.textContent="月报读取失败："+(error.message||error);
+    return;
+  }
   const totalRevenue=rows.reduce((s,r)=>s+Number(r.revenue||0),0);
   const totalSalary=rows.reduce((s,r)=>s+Number(r.salary||0),0);
   const totalPetty=rows.reduce((s,r)=>s+Number(r.petty_cash||0),0);
@@ -23372,8 +23351,7 @@ async function loadYearEndBonusSettings(year){
     .select("branch,bonus_percent")
     .eq("bonus_year",Number(year));
   if(error){
-    console.warn("Year-End Bonus settings unavailable:",error.message);
-    return new Map();
+    throw error;
   }
   return new Map((data||[]).map(r=>[
     String(r.branch||"").trim(),
@@ -23521,8 +23499,7 @@ async function loadProfitSharePeople(year){
     .order("branch")
     .order("person_name");
   if(error){
-    console.warn("Profit Share people unavailable:",error.message);
-    return [];
+    throw error;
   }
   return data||[];
 }
@@ -23540,9 +23517,9 @@ async function renderProfitSharePeople(year){
 
   const rows=people.map(p=>{
     const branch=String(p.branch||"").trim();
-    const profit=Number(yearEndBranchProfitMap.get(branch)||0);
+    const profit=yearEndBranchProfitMap.get(branch) ?? null;
     const pct=Number(p.share_percent||0);
-    const amount=Math.max(0,profit)*pct/100;
+    const amount=profit===null?null:Math.max(0,profit)*pct/100;
     return {...p,profit,amount};
   });
 
@@ -23562,9 +23539,9 @@ async function renderProfitSharePeople(year){
         <tr>
           <td><strong>${settlementEsc(r.person_name)}</strong></td>
           <td>${settlementEsc(r.branch)}</td>
-          <td>${settlementMoney(r.profit)}</td>
+          <td>${r.profit===null?"—":settlementMoney(r.profit)}</td>
           <td>${Number(r.share_percent||0)}%</td>
-          <td><strong>${settlementMoney(r.amount)}</strong></td>
+          <td><strong>${r.amount===null?"—":settlementMoney(r.amount)}</strong></td>
           <td><button class="btn" type="button" data-profit-share-delete="${r.id}">Delete</button></td>
         </tr>
       `).join("")}
@@ -23713,6 +23690,8 @@ async function loadSettlementYear(){
       })
     );
 
+    const missing=monthResults.filter(row=>!row.ok);
+    if(missing.length)throw Error("未读取月份："+missing.map(row=>row.month_date.slice(0,7)).join("、"));
     const rows=monthResults;
 
     const totalProfit=rows.reduce((s,r)=>s+Number(r.profit||0),0);
@@ -23772,17 +23751,12 @@ async function loadSettlementYear(){
     await renderYearEndBonusByBranch(year,yearBranchTotals);
     await renderProfitSharePeople(year);
   }catch(err){
-    console.error("Year Profit & Loss failed:",err);
-    if(profitEl) profitEl.textContent="RM 0.00";
-    if(root){
-      root.innerHTML=`<div style="padding:14px 4px;color:#b42318;font-weight:800">
-        Year report load failed. Tap Refresh History to retry.
-      </div>`;
+    yearEndBranchProfitMap.clear();
+    if(profitEl)profitEl.textContent="—";
+    if(root)root.textContent="年报读取失败："+(err.message||err);
+    for(const id of ["settlementYearEndBonusTable","profitSharePersonTable","settlementYearEndBonusTotal"]){
+      const el=document.getElementById(id);if(el)el.textContent="—";
     }
-    const bonusRoot=document.getElementById("settlementYearEndBonusTable");
-    if(bonusRoot) bonusRoot.innerHTML="";
-    const bonusTotal=document.getElementById("settlementYearEndBonusTotal");
-    if(bonusTotal) bonusTotal.textContent="RM 0.00";
   }
 }
 async function loadSettlementAdmins(){
@@ -41652,17 +41626,20 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
   }catch(_){return;}
   const d=reportDialog();if(!d.open)d.showModal();await loadReport();
  }
+ let expenseReportRequest=0;
  async function loadReport(){
+  const request=++expenseReportRequest;
   const d=reportDialog(),status=d.querySelector('[data-status]'),body=d.querySelector('[data-rows]');status.textContent='Loading approved category spending…';body.replaceChildren();
   try{const db=window.salaryDb||window.ndGetDatabase?.('https://cofmjwsejcbfsgdrswku.supabase.co','sb_publishable_PIsrDbehIDAri3bugJE3Vw_oaYY2QYU');if(!db)throw Error('Database unavailable');
    const monthFrom=d.querySelector('[data-from]').value,monthTo=d.querySelector('[data-to]').value;
    if(!/^\d{4}-\d{2}$/.test(monthFrom)||!/^\d{4}-\d{2}$/.test(monthTo)||monthFrom>monthTo)throw Error('Select a valid month range');
    const {data,error}=await db.rpc('nd_cash_expense_category_report',{p_start:monthFrom+'-01',p_end:(()=>{const [y,m]=monthTo.split('-').map(Number);return new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)})(),p_branch:d.querySelector('[data-branch]').value||null});
    if(error)throw error;
+   if(request!==expenseReportRequest)return;
    const rows=Array.isArray(data)?data:[];
    status.textContent=rows.length+' categories · approved spending only';
    body.innerHTML=rows.map(r=>'<tr><td>'+esc(groupName(r.expense_group))+'</td><td>'+esc(ndExpenseLabel(r.category))+'</td><td>'+esc(r.branch)+'</td><td>RM '+Number(r.total_amount||0).toFixed(2)+'</td><td>'+Number(r.purchase_count||0)+'</td><td>'+(r.average_gap_days==null?'Insufficient data':Number(r.average_gap_days).toFixed(1)+' days')+'</td><td>'+esc(r.last_purchase_date||'—')+'</td><td>'+esc(r.suggested_interval||'Insufficient data')+'</td></tr>').join('');
-  }catch(e){status.textContent='Report unavailable: '+(e?.message||e);}
+  }catch(e){if(request===expenseReportRequest)status.textContent='Report unavailable: '+(e?.message||e);}
  }
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',bind);else bind();
  window.addEventListener('focus',()=>{checkUmo();void loadCustomCategories();});
@@ -43917,7 +43894,18 @@ function ndHistoryCard(row,kind,index){const received=kind==='cash'?ndHistoryCol
  const badge=kind==='recharge'?ndHistoryTag('储值',amount):pays.length?pays.map(x=>ndHistoryTag(x[0],x[1])).join(''):ndHistoryTag(kind==='debt'?'欠款':'付款方式未记录',null);
  return `<button type="button" class="nd-history-card" data-history-index="${index}"><div class="nd-history-main"><div class="nd-history-left"><div class="nd-history-card-top"><b><span class="nd-history-doc-icon">♧</span> ${isOrder?ndHistorySafe(orderNo):ndHistorySafe(ndHistoryValue(row,['type','transaction_type','entry_type'],'充值记录'))}</b>${isOrder&&kind!=='debt'?` <span class="nmh-branch-tag">${ndHistorySafe(ndHistoryValue(row,['branch','outlet','store','location'],'分行未记录'))}</span>`:''}</div><div class="nd-history-card-mid">${ndHistorySafe(ndHistoryTime(timestamp))}</div><div class="nd-history-customer">${ndHistorySafe(customer||'顾客资料未连接')}${phone?' ('+ndHistorySafe(ndHistoryMask(phone))+')':''}</div></div><div class="nd-history-right"><strong>${received?'实收 ':''}${amount==null?'—':ndHistoryMoney(amount)}</strong><span>${items===null?'—':ndHistorySafe(items)} 项目</span></div></div><div class="nd-history-payments">${badge}</div>${ndBookingBy(ndHistoryValue(row,['booking_staff_name','booked_by_name'],ndBookingAttribution(row.appointment_id).name))}</button>`;
 }
-async function ndHistoryHydrate(rows){const ids=[...new Set(rows.map(r=>r.customer_id).filter(Boolean))];if(!ids.length)return rows;const r=await db.from('nd_pro_beta_customers').select('*').in('id',ids.slice(0,100));if(r.error)return rows;const map=new Map((r.data||[]).map(x=>[String(x.id),x]));return rows.map(x=>{const c=map.get(String(x.customer_id));return c?{...x,customer_name:ndHistoryValue(x,['customer_name'],ndHistoryValue(c,['full_name','name','customer_name'])),customer_phone:ndHistoryValue(x,['customer_phone'],ndHistoryValue(c,['phone','phone_number','mobile']))}:x});}
+async function ndHistoryHydrate(rows){
+ const ids=[...new Set(rows.map(row=>row.customer_id).filter(Boolean))],customers=new Map();
+ for(let i=0;i<ids.length;i+=100){
+   const result=await db.from('nd_pro_beta_customers').select('*').in('id',ids.slice(i,i+100));
+   if(result.error)continue;
+   for(const customer of result.data||[])customers.set(String(customer.id),customer);
+ }
+ return rows.map(row=>{
+   const c=customers.get(String(row.customer_id));
+   return c?{...row,customer_name:ndHistoryValue(row,['customer_name'],ndHistoryValue(c,['full_name','name','customer_name'])),customer_phone:ndHistoryValue(row,['customer_phone'],ndHistoryValue(c,['phone','phone_number','mobile']))}:row;
+ });
+}
 async function ndQAReportWindows(date,scope){const br=scope==='all'?await db.from('daily_outlets').select('name').eq('is_active',true):{data:[{name:scope}]};if(br.error)throw br.error;const branches=(br.data||[]).filter(x=>x.name&&String(x.name).toLowerCase()!=='global');return Promise.all(branches.map(async x=>{const w=await db.rpc('ndacc_report_day_window',{p_branch:x.name,p_business_date:date});if(w.error)throw w.error;const z=Array.isArray(w.data)?w.data[0]:w.data;const start=z?.open_at||z?.actual_open||z?.actual_open_at||z?.window_start||z?.business_start,end=z?.cutoff_end||z?.cutoff_end_at||z?.window_end||z?.business_end;if(!Number.isFinite(Date.parse(start))||!Number.isFinite(Date.parse(end))||Date.parse(start)>=Date.parse(end))throw Error('营业日范围未确认：'+x.name);return {b:x.name,start,end,date};}));}
 async function ndQAReportOrders(windows){return (await Promise.all(windows.map(async w=>{const out=[];for(let i=0;i<20000;i+=500){const q=await db.rpc('ndacc_report_orders_for_day',{p_branch:w.b,p_business_date:w.date}).order('id').range(i,i+499);if(q.error)throw q.error;out.push(...(q.data||[]));if((q.data||[]).length<500)return out;}throw Error('订单超过查询上限');}))).flat();}
 function ndQAReceiptKey(o){const n=String(ndHistoryValue(o,['order_no','receipt_number','order_number','receipt_no'],'')).trim().toUpperCase(),b=String(ndHistoryValue(o,['branch','outlet','store','location'],'')).trim().toLowerCase();return n&&b?b+'|'+n:'';}
