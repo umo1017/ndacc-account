@@ -54,7 +54,7 @@
     const input=node('input'),list=node('div');
     input.type='search'; input.placeholder='搜索会员姓名或会员代码';
     box.replaceChildren(input,list,action('取消',reload));
-    let seq=0;
+    let seq=0, submitting=false;
     async function search(){
       const n=++seq, q=input.value.trim().replace(/[^\p{L}\p{N} -]/gu,'');
       list.replaceChildren();
@@ -64,16 +64,22 @@
           .or('full_name.ilike.%'+q+'%,member_code.ilike.%'+q+'%').order('full_name').limit(25));
         if(n!==seq)return;
         for(const p of data) list.append(action(name(p),async()=>{
-          const branch=localStorage.getItem('ndBetaHomeBranchV132')||'Eco Botanic';
+          if(submitting || n!==seq)return;
+          const homeBranch=document.querySelector('[data-nd132-branch]')?.textContent.trim().replace(/\s*⌄$/, '').trim();
+          const branch=['Eco Botanic','Nusa Bestari'].includes(homeBranch)?homeBranch:localStorage.getItem('ndBetaHomeBranchV132')||'Eco Botanic';
           if(!['Eco Botanic','Nusa Bestari'].includes(branch)){showError(box,Error('请从当前门店主页进入会员资料'),reload);return;}
           const from=outgoing?c.full_name:name(p),to=outgoing?name(p):c.full_name;
           if(!confirm('提交 '+from+' 为 '+to+' 的固定推荐人，交由另一分行审核？'))return;
+          submitting=true;box.querySelectorAll('input,button').forEach(el=>el.disabled=true);
           try{
             const rpc=outgoing?'ndacc_propose_referred_member':'ndacc_propose_member_referral';
             await read(db.rpc(rpc,{p_customer:c.id,[outgoing?'p_referred':'p_referrer']:p.id,p_branch:branch}));
             reload();
           }
-          catch(e){showError(box,e,reload);}
+          catch(e){
+            const msg=/23505|duplicate key|已有推荐人|已有固定推荐人|已有待审核/i.test(e.message)?'这位会员已有推荐人或待审核申请，请重新读取。':e.message;
+            showError(box,Error(msg),reload);
+          }
         }));
         if(!data.length)list.append(node('p','没有匹配会员'));
       }catch(e){if(n===seq)showError(list,e,search);}
@@ -96,8 +102,8 @@
         tableRows(()=>db.from(requests).select('id,person:'+memberTable+'!referred('+person+')').eq('referrer',id).eq('status','pending').order('id'))
       ]);
       ui.replaceChildren();const ref=section(ui,'推荐人');
-      if(up||staff){
-        ref.append(node('strong',up?name(up.person):staff));
+      if(up||staff||ctx.referrer_member_id){
+        ref.append(node('strong',up?.person?name(up.person):ctx.referrer_name||staff||'已绑定推荐人'));
         if(up?.created_at)ref.append(node('small','自 '+up.created_at.slice(0,10)));
         rules(section(ui,'邀请佣金类别'),!!staff);
       }else if(pending)ref.append(node('p',name(pending.source)+' · 待审核'));
