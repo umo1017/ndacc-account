@@ -84,6 +84,9 @@
 (() => {
  const style=document.createElement('style');
  style.textContent=`@layer ndMembershipMenu {
+  .nd-benefit-editor:has([data-benefit-value="discountPercent"]) .nd-benefit-editor-section:has([data-benefit-value="credits"]),
+  .nd-benefit-editor:has([data-benefit-value="discountPercent"]) .nd-benefit-editor-section:has([data-benefit-add]) {display:none!important}
+
   #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-type-tabs [data-sale-cat="member_card"],
   #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-product-info .nd174-duration {display:none!important}
   #ndProAppointmentSale .nd-sale-stage-menu .nd174-card-series .nd-sale-product-info strong {
