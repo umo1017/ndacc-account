@@ -79,3 +79,19 @@
  const css=element('style');css.textContent='.nd-desk{box-sizing:border-box;width:min(96vw,580px);max-height:90dvh;border:1px solid #ddd2c5;border-radius:20px;padding:16px;color:#493a2e;background:#faf8f4}.nd-desk::backdrop{background:#30282066}.nd-desk header,.nd-desk .desk-status{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.nd-desk header{justify-content:space-between}.nd-desk button,.nd-desk select,.nd-desk input{border:1px solid #d8cdbf;background:white;color:inherit;border-radius:9px;padding:9px;margin:3px}.nd-desk label,.nd-desk small{display:block;margin:8px 0}.nd-desk label input{display:block;width:95%}.nd-desk article{background:white;padding:12px;margin:8px 0;border-radius:12px}.nd-desk [aria-pressed=true]{background:#66503e;color:white}';document.head.append(css);
  const root=document.getElementById('ndProContent');if(root){new MutationObserver(mount).observe(root,{childList:true,subtree:true});mount()}
 })();
+
+// Keep membership cards under Custom; the catalogue name already includes its duration.
+(() => {
+ const style=document.createElement('style');
+ style.textContent=`@layer ndMembershipMenu {
+  #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-type-tabs [data-sale-cat="member_card"],
+  #ndProAppointmentSale .nd-sale-stage-menu .nd-sale-product-info .nd174-duration {display:none!important}
+  #ndProAppointmentSale .nd-sale-stage-menu .nd174-card-series .nd-sale-product-info strong {
+    display:block!important;-webkit-line-clamp:unset!important;white-space:normal!important;
+    max-height:none!important;height:auto!important;overflow:visible!important;overflow-wrap:anywhere;
+  }
+  #ndProAppointmentSale .nd-sale-stage-menu .nd174-card-series .nd-sale-product,
+  #ndProAppointmentSale .nd-sale-stage-menu .nd174-card-series .nd-sale-product-info {height:auto!important;max-height:none!important}
+ }`;
+ document.head.append(style);
+})();
