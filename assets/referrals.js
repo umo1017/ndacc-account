@@ -129,7 +129,7 @@
     if(back)host.append(action('‹ 推荐账户',back));
     const card=section(host,a.name);
     card.append(node('small',accountTitle(kind)+'余额'),node('strong',a.owner==null?'待关联':money(a.total-a.paid),'invite-balance'),
-      node('p','累计 '+money(a.total)+'　·　已发 '+money(a.paid)));
+      node('p','累计 '+money(a.total)+'　·　已转出 '+money(a.paid)));
     const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
     const todayTotal=a.ledger.filter(row=>row.day===today).reduce((sum,row)=>sum+Math.round(Number(row.amount)*100),0)/100;
     card.append(node('small','今日营业日邀请金 '+money(todayTotal)));
@@ -145,7 +145,7 @@
       }
       ledger.append(line);
     }
-    for(const row of a.payments)ledger.append(node('p',row.paid_at.slice(0,10)+'　已发 '+money(row.amount)+'　'+row.reference));
+    for(const row of a.payments)ledger.append(node('p',row.paid_at.slice(0,10)+(row.reference?.startsWith('payroll:')?'　转入 14 号工资　':'　已发　')+money(row.amount)));
     if(!a.ledger.length&&!a.payments.length)ledger.append(node('small','暂无流水'));
   }
   function employeeLink(host,customerId,db,reload){
