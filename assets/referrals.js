@@ -1,4 +1,9 @@
 (() => {
+  const script = document.createElement('script');
+  script.src = new URL('google-sign-in.js', document.currentScript.src).href;
+  document.head.appendChild(script);
+})();
+(() => {
   'use strict';
   const memberTable = 'nd_pro_beta_member_master';
   const links = 'nd_pro_beta_member_referrals';
