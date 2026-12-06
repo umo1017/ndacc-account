@@ -203,6 +203,41 @@
       }catch(e){showError(controls,e,reload);}
     }));
   }
+  async function invitationWallet(customerId){
+    const db=window.salaryDb;
+    if(!customerId||!db)throw Error('请先选择已关联的会员');
+    const ctx=await read(db.rpc('nd_pro_beta_customer_context',{p_customer_id:customerId}));
+    if(!ctx?.member_linked||!ctx.member_id||String(ctx.customer_id)!==customerId)throw Error('会员账户待关联');
+    return read(db.rpc('ndacc_invite_accounts',{p_kind:'CUSTOMER',p_profile:ctx.member_id}));
+  }
+  const walletBalance=res=>res.unlinked?'待关联':money(res.accounts[0].total-res.accounts[0].paid);
+  const orderId=menu=>menu.querySelector('[data-sale-member] [data-nd140-member]')?.dataset.nd140Member;
+  async function syncOrderWallet(){
+    const menu=document.querySelector('#ndProAppointmentSale:not([hidden]) .nd-sale-stage-menu');
+    if(!menu)return;
+    const id=orderId(menu)||'',tile=menu.querySelector('[data-wallet-kind="邀请金"]'),value=tile?.querySelector('b');
+    const panel=document.querySelector('#ndProAppointmentSale .nd137-invite main');
+    if(!value||(!panel&&tile.dataset.inviteFor===id)||(panel&&panel.dataset.inviteFor===id))return;
+    tile.dataset.inviteFor=id;
+    if(panel){panel.dataset.inviteFor=id;panel.textContent='读取邀请金账户…';}
+    value.textContent='—';
+    try{
+      const res=await invitationWallet(id);
+      if(!menu.isConnected||orderId(menu)!==id)return;
+      value.textContent=walletBalance(res);
+      tile.querySelector('small').textContent=accountTitle(res.kind);
+      if(panel?.isConnected){
+        panel.replaceChildren();
+        panel.append(node('small',accountTitle(res.kind)+'余额'),node('strong',walletBalance(res),'invite-balance'));
+        if(!res.unlinked){const details=node('div');panel.append(details);accountDetail(details,res.accounts[0],res.kind);}
+      }
+    }catch(e){if(tile.isConnected&&tile.dataset.inviteFor===id)value.textContent=id?'待核验':'选择会员';
+      if(panel?.isConnected&&panel.dataset.inviteFor===id)showError(panel,e,()=>{delete panel.dataset.inviteFor;syncOrderWallet();});}
+  }
+  const orderObserver=new MutationObserver(changes=>{
+    if(changes.some(change=>change.target.closest?.('#ndProAppointmentSale')||Array.from(change.addedNodes).some(n=>n.id==='ndProAppointmentSale')))void syncOrderWallet();
+  });
+  orderObserver.observe(document.body,{childList:true,subtree:true});void syncOrderWallet();
   const home=document.getElementById('nmhContent');
   async function updateMemberMetric(){
     const metric=Array.from(home.querySelectorAll('.nmh-rich-metric')).find(el=>el.querySelector('small')?.textContent==='推荐金');
@@ -214,13 +249,10 @@
     metric.onclick=()=>{balanceEntry=customerId;home.querySelector('[data-nmh-tool="推荐"],[data-nmh-tool="用户推荐"]')?.click();};
     if(!customerId||!window.salaryDb)return;
     try{
-      const db=window.salaryDb;
-      const ctx=await read(db.rpc('nd_pro_beta_customer_context',{p_customer_id:customerId}));
-      if(!ctx?.member_linked||!ctx.member_id||String(ctx.customer_id)!==customerId)return;
-      const account=await read(db.rpc('ndacc_invite_accounts',{p_kind:'CUSTOMER',p_profile:ctx.member_id}));
+      const account=await invitationWallet(customerId);
       if(!metric.isConnected)return;
       label.textContent=accountTitle(account.kind);
-      value.textContent=account.unlinked?'待关联':money(account.accounts[0].total-account.accounts[0].paid);
+      value.textContent=walletBalance(account);
     }catch{if(metric.isConnected)value.textContent='暂未读取';}
   }
   if(home){
