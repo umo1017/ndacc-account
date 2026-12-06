@@ -126,7 +126,7 @@
    for(const entries of offers.values()){
     if(entries.length===1){row.append(entries[0].b);continue;}
     const group=document.createElement('details'),summary=document.createElement('summary');
-    summary.textContent=entries[0].b.querySelector('strong').textContent+' · '+entries[0].b.querySelector('small').textContent;
+    for(const tag of ['strong','small'])summary.append(entries[0].b.querySelector(tag).cloneNode(true));
     group.append(summary);row.append(group);
     for(const {b,meta} of entries){
      const info=b.querySelector('.nd-sale-product-info');info.textContent=meta[2];
@@ -137,8 +137,47 @@
   }
   if(groups.size)panel.replaceWith(result);
  }
+ let selectedVisits='3 次';
+ // Imported packages whose title and folder omit visits. Quantities come from the voucher lines.
+ const importedVisits={1840847:2,1815537:13,1810759:1,1742065:48,1675977:1};
+ function organizeVouchers(grid){
+  const oldTabs=grid.querySelector('.nd-voucher-subcategories:not([data-count-filter])');
+  if(!oldTabs)return;
+  const cards=[...grid.querySelectorAll('.nd-voucher-visit-option,[data-sale-add="nd:treatment:custom"]')];
+  if(!cards.length)return;
+  const panels=new Set(),groups=new Map();
+  for(const card of cards){
+   const panel=card.closest('.nd-product-series');
+   if(panel)panels.add(panel);
+   const label=card.querySelector('.nd-voucher-visit-count');
+   const count=Number(label?.textContent.match(/^(\d+)\s*次$/)?.[1])||importedVisits[card.dataset.saleAdd.split(':').pop()];
+   const group=count?count+' 次':label?'未标注次数':'自定义';
+   if(label)label.textContent=group;
+   if(!groups.has(group))groups.set(group,[]);
+   groups.get(group).push(card);
+  }
+  const names=[...groups.keys()].sort((a,b)=>(parseInt(a)||Infinity)-(parseInt(b)||Infinity));
+  const nav=document.createElement('nav');
+  nav.className=oldTabs.className;nav.dataset.countFilter='';nav.setAttribute('aria-label','配套次数');
+  const section=document.createElement('section');section.className='nd-product-series nd-sale-time-series';section.dataset.visitCards='';
+  const row=document.createElement('div');row.className='nd-product-series-row';section.append(row);
+  oldTabs.replaceWith(nav,section);
+  for(const card of cards)row.append(card);
+  for(const panel of panels)if(!panel.querySelector('[data-sale-add]'))panel.remove();
+  function select(name){
+   selectedVisits=name;
+   for(const tab of nav.children){const active=tab.textContent===name;tab.classList.toggle('active',active);tab.setAttribute('aria-pressed',String(active));}
+   for(const [key,items] of groups)for(const item of items)item.hidden=key!==name;
+  }
+  for(const name of names){
+   const tab=document.createElement('button');tab.type='button';tab.textContent=name;
+   tab.onclick=()=>select(name);nav.append(tab);
+  }
+  select(groups.has(selectedVisits)?selectedVisits:names[0]);
+ }
  function refresh(){
   const modal=document.getElementById('ndProAppointmentSale');if(!modal)return;
+  for(const grid of modal.querySelectorAll('.nd-sale-products'))organizeVouchers(grid);
   for(const field of modal.querySelectorAll('.nd41-detail > .nd41-field')){
    if(field.firstElementChild?.textContent==='兑换方式')field.remove();
   }
@@ -148,5 +187,18 @@
  }
  const style=document.createElement('style');
  style.textContent='@layer ndItemDetail{#ndProAppointmentSale .nd41-detail :is(.nd46-discount,.nd46-fees,[data-nd41-action$=":divide"]){display:none!important}#ndProAppointmentSale [data-credit-campaign]{grid-column:1/-1;width:100%}#ndProAppointmentSale [data-credit-campaign] details{background:#fffdfa;border:1px solid #ded2c2;padding:12px;border-radius:12px;flex:0 0 auto}#ndProAppointmentSale [data-credit-campaign] summary{cursor:pointer;font-weight:650}#ndProAppointmentSale [data-credit-campaign] details button{min-height:36px!important;height:auto!important;margin-top:5px}}';document.head.append(style);
+ style.textContent+=`@layer ndMenuCards {
+ #ndProAppointmentSale :is([data-credit-campaign],[data-visit-cards]){width:100%!important;min-width:0!important;box-sizing:border-box!important;grid-column:1/-1}
+ #ndProAppointmentSale .nd-sale-stage-menu .nd-product-series-row{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(min(138px,100%),1fr))!important;grid-auto-rows:auto!important;grid-auto-flow:row!important;width:100%!important;gap:8px!important;overflow:visible!important;touch-action:pan-y!important;box-sizing:border-box!important}
+ #ndProAppointmentSale .nd-product-series-row :is(.nd-sale-product,details,summary,.nd-sale-product-info){box-sizing:border-box!important;min-width:0!important;width:100%!important;max-width:100%!important;text-align:center!important;white-space:normal!important;overflow-wrap:anywhere!important}
+ #ndProAppointmentSale .nd-product-series-row :is(.nd-sale-product,.nd-sale-product-info,summary){display:flex!important;align-items:center!important;justify-content:center!important;flex-direction:column!important;height:auto!important;max-height:none!important}
+ #ndProAppointmentSale .nd-product-series-row :is(.nd-sale-product,summary){min-height:76px!important}
+ #ndProAppointmentSale [data-credit-campaign] details{padding:6px!important;align-self:stretch}
+ #ndProAppointmentSale [data-credit-campaign] summary{gap:5px!important;list-style:none}
+ #ndProAppointmentSale [data-credit-campaign] summary::-webkit-details-marker{display:none}
+ #ndProAppointmentSale [data-credit-campaign] details button{min-height:40px!important}
+ #ndProAppointmentSale [data-visit-cards] .nd-sale-product[hidden]{display:none!important}
+ #ndProAppointmentSale [data-count-filter]{grid-column:1/-1}
+ }`;
  new MutationObserver(changes=>{if(changes.some(c=>c.target.closest?.('#ndProAppointmentSale')||Array.from(c.addedNodes).some(n=>n.id==='ndProAppointmentSale')))refresh()}).observe(document.body,{childList:true,subtree:true});refresh();
 })();
