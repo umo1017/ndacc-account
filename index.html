@@ -44809,21 +44809,71 @@ async function openRestPanel(employeeId){
   el('ndProRestModal').hidden=false;stat('');
  }catch(e){if(openVersion!==ndRestOpenVersion)return;draw(0,'first',[],null);el('ndProRestModal').hidden=false;stat(tr('Rest settings are temporarily unavailable; appointments can still be viewed.','休息设置暂时无法读取，仍可查看预约。'),true);el('ndProRestSave')?.setAttribute('disabled','');}
 }
-// Branch training soft blocks: device-local only, never payroll rest records.
 const nd167Key=(b,d)=>'nd.beta.soft-block.v167:'+b+':'+d;
-function nd167Read(b,d){try{const v=JSON.parse(localStorage.getItem(nd167Key(b,d))||'[]');return Array.isArray(v)?v.filter(x=>Number.isFinite(x.start)&&Number.isFinite(x.end)&&x.end>x.start&&['all','male','female'].includes(x.scope)):[]}catch{return []}}
+const ndSharedTable='ndacc_branch_preferences';
+async function ndSharedRead(b,k){
+ const r=await db.from(ndSharedTable).select('value,revision').eq('branch',b).eq('setting_key',k).maybeSingle();
+ if(r.error)throw r.error;
+ return r.data||{value:null,revision:0};
+}
+async function ndSharedWrite(b,k,value,revision){
+ const q=db.from(ndSharedTable);
+ const r=await (revision?q.update({value,revision:revision+1}).eq('branch',b).eq('setting_key',k).eq('revision',revision):q.insert({branch:b,setting_key:k,value,revision:1})).select('value,revision').single();
+ if(r.error)throw Error('保存失败，请重新打开核对最新设置。'+r.error.message);
+ return r.data;
+}
+const ndBlockCache=new Map(),ndBlockLoads=new Map();
+function nd167Read(b,d){return ndBlockCache.get(nd167Key(b,d))?.value||[];}
+async function nd167Load(b,d,force=false){
+ const k=nd167Key(b,d),cached=ndBlockCache.get(k);
+ if(!force&&cached&&Date.now()-cached.time<12000)return cached;
+ if(ndBlockLoads.has(k))return ndBlockLoads.get(k);
+ const load=(async()=>{
+  let row=await ndSharedRead(b,'blocks:'+d);
+  const old=localStorage.getItem(k);
+  if(!row.revision&&old){
+    const legacy=JSON.parse(old);
+    if(Array.isArray(legacy)&&legacy.length)row=await ndSharedWrite(b,'blocks:'+d,legacy,0);
+  }
+  const entry={value:row.value||[],revision:row.revision,time:Date.now()};
+  ndBlockCache.set(k,entry);return entry;
+ })().finally(()=>ndBlockLoads.delete(k));
+ ndBlockLoads.set(k,load);return load;
+}
+setInterval(()=>{
+ if(!document.hidden&&active==='appointments'&&db){
+  const b=branch,d=date,old=nd167Read(b,d);
+  nd167Load(b,d).then(r=>{if(active==='appointments'&&b===branch&&d===date&&JSON.stringify(old)!==JSON.stringify(r.value))render();}).catch(err=>stat('时段同步失败：'+err.message,true));
+ }
+},15000);
+const ndMigratedBranches=new Set();
+async function ndImportBranchBlocks(b){
+ if(ndMigratedBranches.has(b))return;
+ ndMigratedBranches.add(b);
+ try{
+ const prefix=nd167Key(b,'');
+ for(const k of Object.keys(localStorage).filter(k=>k.startsWith(prefix))){
+ const day=k.slice(prefix.length);if(!/^\d{4}-\d{2}-\d{2}$/.test(day))continue;
+ await nd167Load(b,day);
+ }
+ }catch(err){ndMigratedBranches.delete(b);stat('旧时段设置同步失败：'+err.message,true);}
+}
 function nd167Match(member,block){return !nd156Special(member)&&! /美容|beauty|esthetic|facial|aesthetic|cosmetolog/i.test([member.position,member.job_title,member.department,member.staff_type,member.designation,member.specialty].filter(Boolean).join(' '))&&(block.scope==='all'||ndStaffGender(member)===block.scope);}
 function nd167Overlap(member,b,d,start,duration){if(!member||member.outlet!==b||nd156Special(member))return [];const period=restPeriod(b);if(period.end>1440&&start<period.start){start+=1440;const prev=new Date(d+'T12:00:00Z');prev.setUTCDate(prev.getUTCDate()-1);d=prev.toISOString().slice(0,10);}return nd167Read(b,d).filter(x=>nd167Match(member,x)&&start<x.end&&start+duration>x.start);}
-function nd167Open(slot){
- const b=branch,d=date,period=restPeriod(b),start=minsOf(slot),rows=nd167Read(b,d);let selected=null;
+async function nd167Open(slot){
+ const b=branch,d=date,period=restPeriod(b),start=minsOf(slot);let snapshot;try{snapshot=await nd167Load(b,d,true);}catch(err){stat(err.message,true);return;}if(branch!==b||date!==d)return;const rows=snapshot.value;let selected=null;
  const overlay=document.createElement('dialog');overlay.className='nd167-block-dialog';document.body.append(overlay);
  const options=[...new Set([period.start,...Array.from({length:Math.ceil((period.end-period.start)/15)},(_,i)=>period.start+i*15),period.end])];
  const fmt=m=>clock12(String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'));
  const opts=options.map(m=>`<option value="${m}">${esc(fmt(m))}${m>=1440?' (+1)':''}</option>`).join('');
- overlay.innerHTML=`<form><header><strong>封锁预约时段</strong><button type="button" data-close aria-label="关闭">×</button></header><small>${esc(b)} · ${esc(d)} · 本机设置</small><div class="nd167-existing"></div><div class="nd167-times"><label>开始时间<select name="start">${opts}</select></label><label>结束时间<select name="end">${opts}</select></label></div><label>封锁对象<select name="scope"><option value="all">全部技师</option><option value="male">男技师</option><option value="female">女技师</option></select></label><label>封锁原因<select name="reason"><option>培训</option><option>员工会议</option><option>内部活动</option><option value="custom">自定义</option></select></label><input name="custom" maxlength="80" placeholder="填写原因" hidden><small>保留已有预约，允许手动强制预约。AUTO、OTHER、DOOR 不封锁。设置仅保存在当前浏览器。</small><p role="status"></p><footer><button type="button" data-delete hidden>解除封锁</button><button type="button" data-cancel>取消</button><button type="submit">确认封锁</button></footer></form>`;
+ overlay.innerHTML=`<form><header><strong>封锁预约时段</strong><button type="button" data-close aria-label="关闭">×</button></header><small>${esc(b)} · ${esc(d)} · 分行同步</small><div class="nd167-existing"></div><div class="nd167-times"><label>开始时间<select name="start">${opts}</select></label><label>结束时间<select name="end">${opts}</select></label></div><label>封锁对象<select name="scope"><option value="all">全部技师</option><option value="male">男技师</option><option value="female">女技师</option></select></label><label>封锁原因<select name="reason"><option>培训</option><option>员工会议</option><option>内部活动</option><option value="custom">自定义</option></select></label><input name="custom" maxlength="80" placeholder="填写原因" hidden><small>保留已有预约，允许手动强制预约。AUTO、OTHER、DOOR 不封锁。设置按分行和日期同步。</small><p role="status"></p><footer><button type="button" data-delete hidden>解除封锁</button><button type="button" data-cancel>取消</button><button type="submit">确认封锁</button></footer></form>`;
  const f=overlay.querySelector('form'),e=f.elements,notice=f.querySelector('[role=status]');
  const close=()=>overlay.close();overlay.addEventListener('close',()=>overlay.remove(),{once:true});f.querySelector('[data-close]').onclick=close;f.querySelector('[data-cancel]').onclick=close;
- const persist=next=>{try{localStorage.setItem(nd167Key(b,d),JSON.stringify(next));close();render();}catch{notice.textContent='无法保存，请检查浏览器储存权限。';}};
+ let saving=false;
+ const persist=async next=>{if(saving)return;saving=true;try{
+ const row=await ndSharedWrite(b,'blocks:'+d,next,snapshot.revision);
+ ndBlockCache.set(nd167Key(b,d),{...row,time:Date.now()});close();render();
+ }catch(err){notice.textContent=err.message;}finally{saving=false;}};
  const load=x=>{selected=x||null;e.start.value=String(x?.start??start);e.end.value=String(x?.end??Math.min(period.end,start+60));e.scope.value=x?.scope||'all';e.reason.value=x&& !['培训','员工会议','内部活动'].includes(x.reason)?'custom':x?.reason||'培训';e.custom.value=e.reason.value==='custom'?x?.reason||'':'';e.custom.hidden=e.reason.value!=='custom';f.querySelector('[data-delete]').hidden=!x;};
  const list=f.querySelector('.nd167-existing');for(const x of rows){const btn=document.createElement('button');btn.type='button';btn.textContent=fmt(x.start)+' – '+fmt(x.end)+' · '+({all:'全部',male:'男',female:'女'}[x.scope])+' · '+x.reason;btn.onclick=()=>load(x);list.append(btn);}if(rows.length){const add=document.createElement('button');add.type='button';add.textContent='+ 新增时段';add.onclick=()=>load(null);list.append(add);}
  load(rows.find(x=>x.start<=start&&start<x.end)||null);e.reason.onchange=()=>{e.custom.hidden=e.reason.value!=='custom';};
@@ -44836,6 +44886,11 @@ const ndEnteringCalendar=!host.querySelector('.proref-schedule');
 if(branch==='all'||!valid.includes(branch))branch=valid.includes('Eco Botanic')?'Eco Botanic':valid[0];
 // DOOR is one online calendar shared by every branch. Keep each appointment's
 // original branch for accounting, but show all DOOR bookings in every outlet.
+void ndImportBranchBlocks(branch);
+const loadBranch=branch,loadDate=date,previousBlocks=nd167Read(branch,date);
+ void nd167Load(branch,date).then(entry=>{
+  if(active==='appointments'&&branch===loadBranch&&date===loadDate&&JSON.stringify(entry.value)!==JSON.stringify(previousBlocks))render();
+ }).catch(err=>stat('时段同步失败：'+err.message,true));
 const list=appointments.filter(a=>businessDate(a.starts_at,a.branch)===date&&(a.branch===branch||String(a.notes||'').startsWith('【DOOR】')));
 const genderOrder={male:0,other:1,female:2};
 const staffs=activeStaff().filter(s=>s.outlet===branch&&!ndSpecialStaffKind(s)&&ndStaffVisibleOnCalendar(s.id)).sort((a,b)=>genderOrder[ndStaffGender(a)]-genderOrder[ndStaffGender(b)]);
@@ -44906,7 +44961,7 @@ for(let ri=0;ri<slots.length;ri++){
    grid+=`<button type="button" class="pro-cell nd-special-slot" style="grid-column:${col};grid-row:${row}" data-other-time="${t}" data-special-column="${person.id}">${items.length?esc(items.length+' 位')+' · +':''}</button>`;continue;
   }
   const booking=isAuto?null:(bookingsByColumn.get(String(person.id))||[]).find(a=>toMinutes(mins(a.starts_at))<=toMinutes(t)&&toMinutes(mins(a.ends_at))>toMinutes(t));
-  const rest=!roomCols&&!isAuto?restInfo(person.id,t):{rest:false};const resting=rest.rest;const nd167Block=!roomCols&&!resting?nd167Read(branch,date).find(x=>nd167Match(person,x)&&toMinutes(t)<x.end&&toMinutes(t)+15>x.start):null;
+  const blockMinute=toMinutes(t)+(restPeriod(branch).end>1440&&toMinutes(t)<restPeriod(branch).start?1440:0);const rest=!roomCols&&!isAuto?restInfo(person.id,t):{rest:false};const resting=rest.rest;const nd167Block=!roomCols&&!resting?nd167Read(branch,date).find(x=>nd167Match(person,x)&&blockMinute<x.end&&blockMinute+15>x.start):null;
   if(booking){
    const first=ri===0||toMinutes(mins(booking.starts_at))>=toMinutes(t);
    if(!first)continue;
@@ -47713,6 +47768,9 @@ form.onsubmit=async e=>{e.preventDefault();const f=e.target;if(f.dataset.ndBooki
    return;
  }
  if(!x.appointment_id && f.elements.service?.selectedOptions[0]?.dataset.existingOnly==='true'){saveFeedback('请选择已启用的服务。',true);return;}if(!x.customer){phoneSearch.focus();phoneSearch.classList.add('proref-invalid');saveFeedback('请选择或新增顾客。',true);return;}if(!x.service){saveFeedback('请先选择护理项目。',true);return;}if(!x.date||!x.time){saveFeedback('请选择预约日期和时间。',true);return;}const door=form.dataset.ndDoor==='1';const special=form.dataset.ndSpecial==='1';const selectedWorkers=special?[]:guestWorkers().map(sel=>sel.value);if(!special&&(selectedWorkers.length!==guestCount||selectedWorkers.some(id=>!id)||new Set(selectedWorkers).size!==guestCount)){saveFeedback('请为每位顾客选择不同的空闲技师。',true);return;}const duration=Number(x.duration);if(!Number.isFinite(duration)||duration<=0){saveFeedback('护理时长无效，请重新选择护理。',true);return;}const start=localIso(x.date,x.time),startMs=Date.parse(start);if(!Number.isFinite(startMs)){saveFeedback('预约时间格式不正确。',true);return;}const end=new Date(startMs+duration*60000).toISOString();const editing=Boolean(x.appointment_id);const payload={p_branch:x.branch,p_starts_at:start,p_ends_at:end,p_service_name:x.service,p_employee_ids:selectedWorkers.map(Number),p_room_id:door?null:(x.room_id||null)};if(editing)payload.p_appointment_id=x.appointment_id;else payload.p_customer_id=x.customer;const button=el('proAppointmentSave');button.disabled=true;saveFeedback('正在保存预约…');let groupCreated=0;try{
+ const blockDate=new Date(x.date+'T12:00:00Z');
+ if(restPeriod(x.branch).end>1440&&minsOf(x.time)<restPeriod(x.branch).start)blockDate.setUTCDate(blockDate.getUTCDate()-1);
+ if(selectedWorkers.some(id=>!nd156Special(staff.find(s=>String(s.id)===String(id)))))await nd167Load(x.branch,blockDate.toISOString().slice(0,10),true);
  const nd167Conflicts=selectedWorkers.flatMap((id,i)=>nd167Overlap(staff.find(s=>String(s.id)===String(id)),x.branch,x.date,minsOf(x.time),i===0?duration:Number(otherGuestServices.get(i)?.duration)||duration));
  if(nd167Conflicts.length){if(ndIsAutoBooking())throw Error('所选技师处于培训封锁时段，请重新选择。');if(!confirm('该时段已安排内部活动：'+[...new Set(nd167Conflicts.map(v=>v.reason))].join('、')+'。是否继续预约？')){delete f.dataset.ndBookingSaving;button.disabled=false;return;}}
  if(ndIsAutoBooking()&&selectedWorkers.some(id=>staff.find(s=>String(s.id)===String(id))?.outlet!==x.branch))throw Error('AUTO 只能安排当前分店的技师。');
@@ -47784,18 +47842,33 @@ function renderProSettings(host){
  let b=branch==='all'?'Eco Botanic':branch, page='',tab='通用',draft={};
  const key=()=> 'nd_beta_branch_settings_v1:'+b;
  const defaults=()=>({contact:'',slot:'15',offline:'15',same:'关闭',block:false,clock:false,share:true,reschedule:true,onlineReminder:'一天前提醒',offlineReminder:'一天前提醒',points:0,cashback:0,multi:true,inQR:'1',outQR:'1',cutoff:b==='Nusa Bestari'?'02:00':'00:00',payments:['TNG PAYMENT','3 MONTH INSTALLMENT','6 MONTH INSTALLMENT','12 MONTH INSTALLMENT','ALIPAY','Online-credit card','BANK TRANSFER','AMLEE 床位费'],referrals:[['PROMO 顾客介绍',1],['员工推荐 · 会员卡专享 / 广告优惠',5],['员工推荐 · 原价',10],['顾客推荐 · 无优惠',3]].map(([name,rate])=>({name,rate,intro:0,recipient:0,points:0})),brand:'天之道 Natures Dao',address:'',phone:'',about:'',slogan:'',facebook:'',instagram:'',whatsapp:'',waze:'',maps:'',terms:'',receiptTitle:'收据',receiptNo:'',currency:'MYR'});
- function read(){draft=defaults();try{Object.assign(draft,JSON.parse(localStorage.getItem(key())||'{}'))}catch(e){}}
+ let revision=0;
+ async function read(){
+ const outlet=b,marker=document.createElement('p');marker.textContent='读取分行设置…';host.replaceChildren(marker);
+ try{
+ let row=await ndSharedRead(outlet,'settings');
+ if(!row.revision&&localStorage.getItem(key())&&outlet===b)row=await ndSharedWrite(outlet,'settings',JSON.parse(localStorage.getItem(key())),0);
+ if(!marker.isConnected||outlet!==b)return;
+ revision=row.revision;draft={...defaults(),...row.value};if(row.revision)localStorage.setItem(key(),JSON.stringify(row.value));draw();
+ }catch(err){if(marker.isConnected){marker.textContent='读取失败 · '+err.message;const retry=document.createElement('button');retry.textContent='重试';retry.onclick=read;marker.append(retry);}}
+ }
+ async function save(next){
+ const outlet=b,k=key(),row=await ndSharedWrite(outlet,'settings',next,revision);
+ localStorage.setItem(k,JSON.stringify(row.value));
+ if(outlet===b){revision=row.revision;draft=row.value;}
+ stat('分行设置已同步');
+ }
  const row=(label,k,opts,type='text')=>`<label class="ndbs-row"><span>${label}</span>${opts?`<select data-k="${k}">${opts.map(v=>`<option ${String(draft[k])===String(v)?'selected':''}>${esc(String(v))}</option>`).join('')}</select>`:`<input data-k="${k}" type="${type}" value="${esc(String(draft[k]??''))}">`}</label>`;
  const toggle=(label,k)=>`<label class="ndbs-row"><span>${label}</span><input data-k="${k}" type="checkbox" ${draft[k]?'checked':''}></label>`;
  const card=x=>`<section class="ndbs-card">${x}</section>`;
  const menu=['页面设计','分行管理','品牌','收据设置','营业时间','房间','预约设置','付款','推荐计划','认证','系统配置'];
  function openReceiptDialog(){
  const d=document.createElement('dialog');d.className='nd152-dialog nd182-settings-dialog';d.setAttribute('aria-label','收据设置');
- d.innerHTML=`<h3>收据设置</h3><p class="nd182-settings-branch">${esc(b)} · 本机设置</p><form>${row('文档标题','receiptTitle')+row('货币','currency',['MYR','SGD'])+row('收据运行号码','receiptNo',null,'number')}<p data-status role="status"></p><div class="nd152-actions"><button type="button" data-cancel>取消</button><button type="submit" class="nd152-primary">保存</button></div></form>`;
- document.body.append(d);const f=d.querySelector('form');d.querySelector('[data-cancel]').onclick=()=>d.close();d.addEventListener('close',()=>d.remove(),{once:true});f.onsubmit=e=>{e.preventDefault();if(!f.reportValidity())return;const next={...draft};for(const x of f.querySelectorAll('[data-k]'))next[x.dataset.k]=x.value;try{localStorage.setItem(key(),JSON.stringify(next));draft=next;d.close();stat('已保存本机分行设置草稿。尚未同步数据库。');}catch(err){f.querySelector('[data-status]').textContent='保存失败：'+String(err.message||err);}};d.showModal();
+ d.innerHTML=`<h3>收据设置</h3><p class="nd182-settings-branch">${esc(b)} · 分行同步</p><form>${row('文档标题','receiptTitle')+row('货币','currency',['MYR','SGD'])+row('收据运行号码','receiptNo',null,'number')}<p data-status role="status"></p><div class="nd152-actions"><button type="button" data-cancel>取消</button><button type="submit" class="nd152-primary">保存</button></div></form>`;
+ document.body.append(d);const f=d.querySelector('form');d.querySelector('[data-cancel]').onclick=()=>d.close();d.addEventListener('close',()=>d.remove(),{once:true});f.onsubmit=async e=>{e.preventDefault();if(!f.reportValidity())return;const next={...draft};for(const x of f.querySelectorAll('[data-k]'))next[x.dataset.k]=x.value;try{await save(next);d.close();}catch(err){f.querySelector('[data-status]').textContent='保存失败：'+String(err.message||err);}};d.showModal();
  }
- function draw(){let body='';if(!page){body=card(menu.map(x=>`<button class="ndbs-row" data-page="${x}"><span>${x}</span><span>›</span></button>`).join(''))+`<button data-legacy>原有语言及房间管理</button>`;}else if(page==='预约设置'){body=card(row('预约联系人','contact')+row('预约档时长','slot',['5','10','15','30','60'])+row('离线预约时段长度','offline',['5','10','15','30','60'])+row('允许当天预约','same',['关闭','开启'])+toggle('封锁在线预约','block')+toggle('按员工打卡顺序','clock')+toggle('跨店铺共享预约','share')+toggle('重新安排预约','reschedule'))+'<small>通知</small>'+card(row('线上提醒预设','onlineReminder',['不提醒','一小时前提醒','一天前提醒'])+row('线下提醒预设','offlineReminder',['不提醒','一小时前提醒','一天前提醒']));}else if(page==='付款'){body='<small>默认</small><div class="ndbs-grid">'+['Cash','Credit Card','Debit Card','Online'].map(x=>card('★ '+x)).join('')+'</div><small>附加付款方式（留空为停用）</small>'+draft.payments.map((v,i)=>card(`<label class="ndbs-row"><span>付款 ${i+1}</span><input data-pay="${i}" value="${esc(v)}"></label>`)).join('')+'<button data-addpay>＋ 新增付款方式</button>';}else if(page==='推荐计划'){body=draft.referrals.map((r,i)=>card(`<input data-ref="${i}:name" value="${esc(r.name)}"><div class="ndbs-inner">介绍福利<label class="ndbs-row">推荐者储值 RM<input type="number" min="0" data-ref="${i}:intro" value="${r.intro}"></label></div><div class="ndbs-inner">销售福利<label class="ndbs-row">推荐者邀请金 %<input type="number" min="0" max="100" data-ref="${i}:rate" value="${r.rate}"></label><label class="ndbs-row">受推荐者邀请金 %<input type="number" min="0" max="100" data-ref="${i}:recipient" value="${r.recipient}"></label><label class="ndbs-row">推荐者积分 %<input type="number" min="0" data-ref="${i}:points" value="${r.points}"></label></div>`)).join('')+'<button data-addref>＋ 新增推荐计划</button>';}else if(page==='系统配置'){body='<small>现金返还</small>'+card(row('每 RM 1.00 收集积分','points',null,'number')+row('每 RM 1.00 收集储值','cashback',null,'number'))+card(toggle('启用多重登录','multi'))+'<small>QR 定时器</small>'+card(row('打卡上班（min）','inQR',['1','2','5','10'])+row('打卡下班（min）','outQR',['1','2','5','10']))+'<small>高级选项</small>'+card(row('营业报表截止时间','cutoff',null,'time'));}else if(page==='品牌'){body=card(row('品牌名称','brand')+row('公司注册名称','company')+row('SSM 注册号码','ssm')+row('Logo 图片网址','logo',null,'url')+row('Email','email',null,'email')+row('联络号码','phone')+row('地址','address')+row('关于','about')+row('标语','slogan'))+card(['facebook','instagram','whatsapp','waze','maps'].map(k=>row(k,k)).join(''))+card('<label>T&C<textarea data-k="terms">'+esc(draft.terms)+'</textarea></label>');}else if(page==='收据设置'){body=card(row('文档标题','receiptTitle')+row('货币','currency',['MYR','SGD'])+row('收据运行号码','receiptNo',null,'number'));}
- host.innerHTML=`<div class="ndbs"><header><button data-back>‹</button><b>${page||'设置'}</b><button data-save>保存</button></header><select data-branch>${valid.map(v=>`<option ${v===b?'selected':''}>${esc(v)}</option>`).join('')}</select><small>分行独立设置 · 本机草稿，尚未连接数据库</small>${body}</div>`;
+ function draw(){let body='';if(!page){body=[['门店与品牌',['分行管理','品牌','页面设计','营业时间','房间']],['预约与收银',['预约设置','付款','收据设置']],['会员与系统',['推荐计划','认证','系统配置']]].map(([title,names])=>'<h3 class="nd-settings-heading">'+title+'</h3><div class="nd-settings-grid">'+names.map(x=>'<button data-page="'+x+'">'+x+'</button>').join('')+'</div>').join('')+`<button data-legacy>原有语言及房间管理</button>`;}else if(page==='预约设置'){body=card(row('预约联系人','contact')+row('预约档时长','slot',['5','10','15','30','60'])+row('离线预约时段长度','offline',['5','10','15','30','60'])+row('允许当天预约','same',['关闭','开启'])+toggle('封锁在线预约','block')+toggle('按员工打卡顺序','clock')+toggle('跨店铺共享预约','share')+toggle('重新安排预约','reschedule'))+'<small>通知</small>'+card(row('线上提醒预设','onlineReminder',['不提醒','一小时前提醒','一天前提醒'])+row('线下提醒预设','offlineReminder',['不提醒','一小时前提醒','一天前提醒']));}else if(page==='付款'){body='<small>默认</small><div class="ndbs-grid">'+['Cash','Credit Card','Debit Card','Online'].map(x=>card('★ '+x)).join('')+'</div><small>附加付款方式（留空为停用）</small>'+draft.payments.map((v,i)=>card(`<label class="ndbs-row"><span>付款 ${i+1}</span><input data-pay="${i}" value="${esc(v)}"></label>`)).join('')+'<button data-addpay>＋ 新增付款方式</button>';}else if(page==='推荐计划'){body=draft.referrals.map((r,i)=>card(`<input data-ref="${i}:name" value="${esc(r.name)}"><div class="ndbs-inner">介绍福利<label class="ndbs-row">推荐者储值 RM<input type="number" min="0" data-ref="${i}:intro" value="${r.intro}"></label></div><div class="ndbs-inner">销售福利<label class="ndbs-row">推荐者邀请金 %<input type="number" min="0" max="100" data-ref="${i}:rate" value="${r.rate}"></label><label class="ndbs-row">受推荐者邀请金 %<input type="number" min="0" max="100" data-ref="${i}:recipient" value="${r.recipient}"></label><label class="ndbs-row">推荐者积分 %<input type="number" min="0" data-ref="${i}:points" value="${r.points}"></label></div>`)).join('')+'<button data-addref>＋ 新增推荐计划</button>';}else if(page==='系统配置'){body='<small>现金返还</small>'+card(row('每 RM 1.00 收集积分','points',null,'number')+row('每 RM 1.00 收集储值','cashback',null,'number'))+card(toggle('启用多重登录','multi'))+'<small>QR 定时器</small>'+card(row('打卡上班（min）','inQR',['1','2','5','10'])+row('打卡下班（min）','outQR',['1','2','5','10']))+'<small>高级选项</small>'+card(row('营业报表截止时间','cutoff',null,'time'));}else if(page==='品牌'){body=card(row('品牌名称','brand')+row('公司注册名称','company')+row('SSM 注册号码','ssm')+row('Logo 图片网址','logo',null,'url')+row('Email','email',null,'email')+row('联络号码','phone')+row('地址','address')+row('关于','about')+row('标语','slogan'))+card(['facebook','instagram','whatsapp','waze','maps'].map(k=>row(k,k)).join(''))+card('<label>T&C<textarea data-k="terms">'+esc(draft.terms)+'</textarea></label>');}else if(page==='收据设置'){body=card(row('文档标题','receiptTitle')+row('货币','currency',['MYR','SGD'])+row('收据运行号码','receiptNo',null,'number'));}
+ host.innerHTML=`<div class="ndbs"><header><button data-back>‹</button><b>${page||'设置'}</b><button data-save ${page?'':'hidden'}>保存</button></header><select data-branch>${valid.map(v=>`<option ${v===b?'selected':''}>${esc(v)}</option>`).join('')}</select><small>分行设置 · 跨设备同步</small>${body}</div>`;
  if(page==='推荐计划'){
   const panel=document.createElement('section');panel.className='ndbs-card';panel.innerHTML='<h3>邀请规则</h3><p>自动根据推荐人的账号类型区分顾客邀请 / 员工邀请。实际佣金仅按已付款、未退款、已通过认证的订单计算。</p><div class="ndbs-row"><span>PROMOTION 顾客 / 员工</span><strong>1% / 5%</strong></div><div class="ndbs-row"><span>原价护理 顾客 / 员工</span><strong>3% / 10%</strong></div><div class="ndbs-row"><span>会员卡专享护理</span><span>员工邀请 5%</span></div><p>逐项按实际付款净额计算，扣除适用信用卡及分期手续费（3/6月4%，12月8%）；储值兑换按原批次净本金比例计算。认证前不得发放。</p><h3>赠品及邀请福利（护理 / 产品）</h3><p>每个推荐计划可以选择赠品类型和对应菜单项目。仅为配置草稿，不会直接发放。</p><div id="ndbsReferralGiftRows"></div>';host.querySelector('.ndbs').append(panel);
   const gifts=document.getElementById('ndbsReferralGiftRows');
@@ -47811,8 +47884,8 @@ function renderProSettings(host){
   const related=document.createElement('section');related.className='ndbs-card';related.innerHTML='<h3>关联入口</h3><button type="button" data-ref-go="plan">推荐计划设置</button><button type="button" data-ref-go="wallet">邀请佣金钱包</button>';panel.append(related);related.querySelectorAll('[data-ref-go]').forEach(x=>x.onclick=()=>window.ndBetaGoReferral(x.dataset.refGo));
   panel.querySelector('[data-back]').onclick=()=>{page='';draw()};return;
  }
- host.querySelectorAll('[data-k]').forEach(e=>e.oninput=()=>draft[e.dataset.k]=e.type==='checkbox'?e.checked:e.value);host.querySelectorAll('[data-pay]').forEach(e=>e.oninput=()=>draft.payments[+e.dataset.pay]=e.value);host.querySelectorAll('[data-ref]').forEach(e=>e.oninput=()=>{let [i,k]=e.dataset.ref.split(':');draft.referrals[i][k]=e.type==='number'?Number(e.value):e.value});host.querySelector('[data-branch]').onchange=e=>{b=e.target.value;read();draw()};host.querySelector('[data-back]').onclick=()=>{if(page){page='';draw()}else{active='management';render()}};host.querySelector('[data-save]').onclick=()=>{if(!host.querySelectorAll('input:invalid').length){localStorage.setItem(key(),JSON.stringify(draft));stat('已保存本机分行设置草稿。尚未同步数据库。')}else alert('请检查输入值')};host.querySelectorAll('[data-page]').forEach(e=>e.onclick=()=>{page=e.dataset.page;if(page==='页面设计'){window.ndBetaDesignEditor(host,()=>{page='';draw()});return}if(page==='分行管理'){void ndBetaBranchManagement(host,()=>{page='';draw()});return}if(page==='营业时间'){page='';window.ndOpenCalendarGearMenu();return}if(page==='收据设置'){page='';openReceiptDialog();return}if(page==='房间'){renderProSettingsLegacy(host);return}draw()});host.querySelector('[data-legacy]')?.addEventListener('click',()=>renderProSettingsLegacy(host));host.querySelector('[data-addpay]')?.addEventListener('click',()=>{draft.payments.push('');draw()});host.querySelector('[data-addref]')?.addEventListener('click',()=>{draft.referrals.push({name:'新推荐计划',rate:0,intro:0,recipient:0,points:0});draw()});}
- read();draw();
+ host.querySelectorAll('[data-k]').forEach(e=>e.oninput=()=>draft[e.dataset.k]=e.type==='checkbox'?e.checked:e.value);host.querySelectorAll('[data-pay]').forEach(e=>e.oninput=()=>draft.payments[+e.dataset.pay]=e.value);host.querySelectorAll('[data-ref]').forEach(e=>e.oninput=()=>{let [i,k]=e.dataset.ref.split(':');draft.referrals[i][k]=e.type==='number'?Number(e.value):e.value});host.querySelector('[data-branch]').onchange=e=>{b=e.target.value;read()};host.querySelector('[data-back]').onclick=()=>{if(page){page='';draw()}else{active='management';render()}};host.querySelector('[data-save]').onclick=async()=>{if(!host.querySelectorAll('input:invalid').length){try{await save(draft)}catch(err){stat(err.message,true)}}else alert('请检查输入值')};host.querySelectorAll('[data-page]').forEach(e=>e.onclick=()=>{page=e.dataset.page;if(page==='页面设计'){window.ndBetaDesignEditor(host,()=>{page='';draw()});return}if(page==='分行管理'){void ndBetaBranchManagement(host,()=>{page='';draw()});return}if(page==='营业时间'){page='';window.ndOpenCalendarGearMenu();return}if(page==='收据设置'){page='';openReceiptDialog();return}if(page==='房间'){renderProSettingsLegacy(host);return}draw()});host.querySelector('[data-legacy]')?.addEventListener('click',()=>renderProSettingsLegacy(host));host.querySelector('[data-addpay]')?.addEventListener('click',()=>{draft.payments.push('');draw()});host.querySelector('[data-addref]')?.addEventListener('click',()=>{draft.referrals.push({name:'新推荐计划',rate:0,intro:0,recipient:0,points:0});draw()});}
+ read();
 }
 window.ndBetaGoReferral=function(destination){
  if(destination==='wallet'){
@@ -48618,7 +48691,7 @@ function ndGradeRead(k,f){try{return JSON.parse(localStorage.getItem(k)||'null')
 function ndGrades(){return [...ndGradeDefaults,...ndGradeRead('nd-grade-custom-v2',[])];}
 function ndCommissionLevels(){return ndGrades().map(g=>g.name)}
 function ndGradeRule(d,g){return {...g,...(d.commissionRules?.[g.name]||{})}}
-function ndCommissionPanel(d,kind){return ['tech','cash'].map(group=>`<div class="ndc-caption">${group==='tech'?'技师':'Cashier'}</div><section>${ndGrades().filter(g=>g.group===group).map(g=>{const r=ndGradeRule(d,g);return `<button class="ndc-row" data-level-edit="${esc(g.name)}"><span>${esc(g.name)}</span><span class="ndc-value">${esc(r.mode==='hourly'?'RM '+r.value+'/h':r.mode==='fixed'?'RM '+r.value:r.value+'%'+(r.noncash!=null?' / '+r.noncash+'%':''))} ›</span></button>`}).join('')}</section>`).join('')+`<section><button class="ndc-row ndc-value" data-level-add>＋ 添加等级</button><button class="ndc-row" data-grade-staff>员工等级选择 <span>›</span></button></section>`;}
+function ndCommissionPanel(d,kind){return ['tech','cash'].map(group=>`<div class="ndc-caption">${group==='tech'?'技师':'Cashier'}</div><section>${ndGrades().filter(g=>g.group===group).map(g=>{const r=ndGradeRule(d,g);if(g.name==='纯佣金'&&kind==='service'&&/promo/i.test([d.section,d.section_name,d.name,ndUnifiedMenuMatch(d)?.section].join(' ')))return `<div class="ndc-row"><span>纯佣金 · PROMOTION</span><strong>身体 RM30／小时<br>脚底 RM25／小时</strong></div>`;return `<button class="ndc-row" data-level-edit="${esc(g.name)}"><span>${esc(g.name)}</span><span class="ndc-value">${esc(r.mode==='hourly'?'RM '+r.value+'/h':r.mode==='fixed'?'RM '+r.value:r.value+'%'+(r.noncash!=null?' / '+r.noncash+'%':''))} ›</span></button>`}).join('')}</section>`).join('')+`<section><button class="ndc-row ndc-value" data-level-add>＋ 添加等级</button><button class="ndc-row" data-grade-staff>员工等级选择 <span>›</span></button></section>`;}
 function ndBindCommission(layer,d,draw){d.commissionRules ||= {};
 function screen(title,body){const p=document.createElement('div');p.className='ndmd ndc-screen';document.body.append(p);p.innerHTML=`<header><button data-back>‹</button><strong>${esc(title)}</strong><button data-done>保存</button></header><main>${body}</main>`;p.querySelector('[data-back]').onclick=()=>p.remove();return p;}
 function open(name){const g=ndGrades().find(x=>x.name===name),r=g?ndGradeRule(d,g):{mode:'percent',value:0,group:'tech'};const p=screen(name||'添加等级',`<section>${name?'': '<label>等级名称<input data-name></label>'}<label>分组<select data-group><option value="tech">技师</option><option value="cash">Cashier</option></select></label><label>计算方式<select data-mode><option value="percent">比例</option><option value="hourly">按小时</option><option value="fixed">固定金额</option></select></label><label>现金 / 基础佣金<input data-value type="number" min="0" step="0.01" value="${Number(r.value)}"></label><label data-nonrow>非现金佣金 %<input data-non type="number" min="0" max="100" step="0.01" value="${r.noncash??''}" placeholder="同基础比例"></label></section><section><label>3 / 6 Month<span>4%</span></label><label>12 Month<span>8%</span></label><label>Credit / 配套<span>实际价值折算</span></label><label>多人分配<span>同组人数平分</span></label></section>`);const q=k=>p.querySelector(k);q('[data-mode]').value=r.mode;q('[data-group]').value=r.group;const sync=()=>q('[data-nonrow]').style.display=q('[data-mode]').value==='percent'?'':'none';q('[data-mode]').onchange=sync;sync();q('[data-done]').onclick=()=>{const n=name||q('[data-name]').value.trim(),mode=q('[data-mode]').value,value=Number(q('[data-value]').value),raw=q('[data-non]').value,noncash=mode==='percent'&&raw!==''?Number(raw):null,group=q('[data-group]').value;if(!n||(!name&&ndCommissionLevels().includes(n))||q('[data-value]').value===''||!Number.isFinite(value)||value<0||(mode==='percent'&&value>100)||(noncash!==null&&(!Number.isFinite(noncash)||noncash<0||noncash>100))){alert('请检查佣金设置');return}const rule={name:n,mode,value,noncash,group};if(!name)localStorage.setItem('nd-grade-custom-v2',JSON.stringify([...ndGradeRead('nd-grade-custom-v2',[]),rule]));d.commissionRules[n]=rule;p.remove();draw();};}
@@ -57275,5 +57348,5 @@ html:root body dialog.nd-exclusion-dialog[open] [data-excluded-list] {height:aut
 .nd-ref-sheet button[aria-pressed=true]{background:#634c3b;color:white}
 .nd-ref-sheet summary{cursor:pointer;padding:10px 0;font-weight:650}
 .nd-ref-sheet .ref-empty{text-align:center;color:#897868}
-</style><script src="assets/referrals.js"></script></body>
+</style><script src="assets/referrals.js"></script><style>.ndbs .nd-settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ndbs .nd-settings-grid button{padding:12px;border:1px solid #ded2c2;border-radius:12px;background:#fffdfa;color:#573f30;text-align:center}.ndbs .nd-settings-heading{margin:16px 0 8px;font-size:14px}.ndbs [data-save][hidden]{visibility:hidden}</style></body>
 </html>
