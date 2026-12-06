@@ -1,7 +1,9 @@
 (() => {
-  const script = document.createElement('script');
-  script.src = new URL('google-sign-in.js', document.currentScript.src).href;
-  document.head.appendChild(script);
+  for (const name of ['google-sign-in.js', 'page-navigation.js']) {
+    const script = document.createElement('script');
+    script.src = new URL(name, document.currentScript.src).href;
+    document.head.appendChild(script);
+  }
 })();
 (() => {
   'use strict';
