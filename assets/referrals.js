@@ -1,5 +1,5 @@
 (() => {
-  for (const name of ['google-sign-in.js', 'page-navigation.js']) {
+  for (const name of ['google-sign-in.js', 'page-navigation.js', 'frontdesk.js']) {
     const script = document.createElement('script');
     script.src = new URL(name, document.currentScript.src).href;
     document.head.appendChild(script);
