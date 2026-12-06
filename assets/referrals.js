@@ -94,7 +94,7 @@
     ui.textContent='读取中…';
     try{
       const ctx=await read(db.rpc('nd_pro_beta_customer_context',{p_customer_id:c.id}));
-      if(ctx?.member_linked!==true||!ctx.member_id||String(ctx.customer_id)!==String(c.id)){ui.textContent='此资料尚未关联会员账户';return;}
+      if(ctx?.member_linked!==true||!ctx.member_id||String(ctx.customer_id)!==String(c.id)){ui.textContent=window.nd126Category?.(c)==='employee'?'员工邀请金 · 员工资料尚未关联会员账户':'此资料尚未关联会员账户';return;}
       const id=ctx.member_id;
       const [up,staff,pending,down,waiting]=await Promise.all([
         read(db.from(links).select('created_at,'+join('referrer_member_id')).eq('referred_member_id',id).maybeSingle()),
@@ -103,13 +103,14 @@
         tableRows(()=>db.from(links).select(join('referred_member_id')).eq('referrer_member_id',id).order('id')),
         tableRows(()=>db.from(requests).select('id,person:'+memberTable+'!referred('+person+')').eq('referrer',id).eq('status','pending').order('id'))
       ]);
-      ui.replaceChildren();await profileAccount(ui,id,db);const ref=section(ui,'推荐人');
+      ui.replaceChildren();const ownKind=await profileAccount(ui,id,db);const ref=section(ui,'推荐人');
       if(up||staff||ctx.referrer_member_id){
         ref.append(node('strong',up?.person?name(up.person):ctx.referrer_name||staff||'已绑定推荐人'));
         if(up?.created_at)ref.append(node('small','自 '+up.created_at.slice(0,10)));
         rules(section(ui,'邀请佣金类别'),!!staff);
       }else if(pending)ref.append(node('p',name(pending.source)+' · 待审核'));
       else ref.append(action('＋ 添加 '+c.full_name+' 的推荐人',()=>picker(ref,c,id,db,reload)));
+      if(ownKind==='STAFF')return;
       const approved=new Set(down.map(x=>String(x.person?.id)));
       const awaiting=waiting.filter(x=>!approved.has(String(x.person?.id)));
       const group=section(ui,c.full_name+' 推荐的人（'+(down.length+awaiting.length)+'）');
@@ -129,6 +130,9 @@
     const card=section(host,a.name);
     card.append(node('small',accountTitle(kind)+'余额'),node('strong',a.owner==null?'待关联':money(a.total-a.paid),'invite-balance'),
       node('p','累计 '+money(a.total)+'　·　已发 '+money(a.paid)));
+    const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+    const todayTotal=a.ledger.filter(row=>row.day===today).reduce((sum,row)=>sum+Math.round(Number(row.amount)*100),0)/100;
+    card.append(node('small','今日营业日邀请金 '+money(todayTotal)));
     const people=section(host,'推荐的人 · '+a.people.length);
     for(const person of a.people)people.append(node('p',person||'未命名'));
     if(!a.people.length)people.append(node('small','暂无推荐'));
@@ -147,11 +151,12 @@
   async function profileAccount(host,id,db){
     const res=await read(db.rpc('ndacc_invite_accounts',{p_kind:'CUSTOMER',p_profile:id}));
     const box=section(host,accountTitle(res.kind));
-    if(res.unlinked){box.append(node('p','员工资料待关联'));return;}
+    if(res.unlinked){box.append(node('p','员工资料待关联'));return res.kind;}
     const a=res.accounts[0];
     if(!a)return;
     box.append(node('strong',money(a.total-a.paid),'invite-balance'));
     box.append(action('查看账户 · '+a.people.length+' 人',()=>accountDetail(box,a,res.kind,()=>{box.remove();profileAccount(host,id,db).catch(e=>showError(host,e,()=>profileAccount(host,id,db)));})));
+    return res.kind;
   }
   const originalAdmin=window.nd186ReferralAdmin;
   window.nd186ReferralAdmin=(root,db,options={})=>{
