@@ -7603,7 +7603,7 @@ html body dialog#nd182PhoneDialog button:disabled{opacity:.45!important}
 html body dialog.nd182-settings-dialog .ndbs-row{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)!important;gap:8px!important;align-items:center!important;margin:8px 0!important;font-size:12px!important;overflow-wrap:anywhere!important}
 html body dialog.nd182-settings-dialog .ndbs-row :is(input,select){box-sizing:border-box!important;width:100%!important;min-width:0!important;min-height:36px!important;border:1px solid #ded3c4!important;border-radius:8px!important;background:#f5f2ed!important;color:#624938!important;padding:6px!important;font-size:12px!important;text-align:left!important}
 </style>
-</head>
+<style>.nd-rotation-services summary{cursor:pointer;padding:12px;font-weight:700}.nd-lamp-row{display:grid;grid-template-columns:auto auto 1fr;align-items:center;gap:8px;padding:8px;border-bottom:1px solid #e6ded4}.nd-rotation-services .nd-lamp-row label{display:flex;gap:3px;align-items:center;white-space:nowrap;padding:4px}.nd-lamp-row input{width:17px;height:17px}.nd-lamp-row strong{overflow-wrap:anywhere}</style></head>
 <body><style id="nd-members-sidebar-overlay-fix">
 /* Members opens at full height. Navigation remains the existing app sidebar. */
 #ndIntegratedMemberTop{display:none!important}
@@ -44577,7 +44577,7 @@ function ndStaffGender(s){
 function ndSetStaffGender(id,gender){const values=ndGenderOverrides();values[String(id)]=gender;localStorage.setItem(ndGenderKey,JSON.stringify(values));}
 const ndAutoAbilityKey='nd_pro_auto_staff_abilities_v1';
 function ndAutoAbilities(){return window.ndBetaAutoPrefs?.staffAbilities||{};}
-function ndAutoHasAbility(id,ability){const data=ndAutoAbilities()[String(id)]||{};if(data.traitScores?.[ability]!=null)return Number(data.traitScores[ability])>0;if(ability==='strong')return ndEffectiveStrength(id)>=7;if(ability==='gentle')return ndEffectiveStrength(id)<=4;return !!data[ability]}
+function ndAutoHasAbility(id,ability){if(ability==='young')return !!ndBirthRank(id);const data=ndAutoAbilities()[String(id)]||{};if(data.traitScores?.[ability]!=null)return Number(data.traitScores[ability])>0;if(ability==='strong')return ndEffectiveStrength(id)>=7;if(ability==='gentle')return ndEffectiveStrength(id)<=4;return !!data[ability]}
 function ndAutoBaseScore(id,key){const raw=ndAutoAbilities()[String(id)]?.[key],n=Number(raw);return raw!=null&&raw!==''&&Number.isFinite(n)&&n>=1&&n<=10?n:5.5;}
 function ndAutoStrength(id){return ndAutoBaseScore(id,'strengthScore');}
 function ndEffectiveStrength(id){const r=window.ndBetaAutoPrefs?.recordAdjustment(id,'strength')||{positive:0,negative:0};return Math.max(1,Math.min(10,ndAutoStrength(id)+r.positive-r.negative-(window.ndBetaAutoPrefs?.penalty(id,'strength')||0)));}
@@ -44613,9 +44613,11 @@ function ndSetExcluded(id,services,excluded){
 }
 function ndCreditForService(service){
  const name=String(service||'').trim(),menu=window.ndUnifiedMenuBridge?.match({name});
+ const override=ndAutoSettings().lamps?.[menu?.sku||name];
+ if(override===1||override===1.5)return override;
  const item=services.find(s=>[s.name,s.name_en,s.name_zh,s.id].some(v=>v!=null&&String(v)===name));
  const section=menu?.section||item?.section_name||item?.section||'';
- return /promo|优惠|特价|促销|会员卡专享|會員卡專享|member.?card.*exclusive/i.test([section,name,item?.name].join(' '))?1:1.5;
+ return /promo|优惠|特价|促销|会员(?:卡)?专享|會員(?:卡)?專享|member.*exclusive/i.test([section,name,item?.name].join(' '))?1:1.5;
 }
 function ndRotationTreatment(service){
  const name=String(service||''),foot=/脚底|足底|足疗|腳底|足療|foot|reflexology/i.test(name);
@@ -44636,9 +44638,18 @@ function ndServicesForRotation(catalog=window.ndUnifiedMenuBridge?.sectionData()
  for(const item of catalog){if(item.type&&!['service','wellness','promotion','member'].includes(String(item.type).toLowerCase()))continue;const name=String(item.name||'').trim();if(name&&!known.has(name.toLowerCase())){known.add(name.toLowerCase());names.push(name)}}
  const families=new Map();for(const n of names){if(n&&!/^\d+$/.test(n)){const k=ndSkillKey(n);if(k&&!families.has(k))families.set(k,ndSkillFamily(n));}}return [...families.values()].sort((a,b)=>a.localeCompare(b,'zh'));
 }
+function ndAutoSettings(){return window.ndBetaAutoPrefs?.customers?.__rotation_settings__||{};}
+function ndRatingFields(){
+ const labels=ndAutoSettings().labels||{};
+ return [['skillScore','技术评分'],['strengthScore','力度评分'],['strong','大力'],['gentle','轻柔'],['skilled','技术好'],['chinese','会华语'],['english','会英语'],['malay','会马来语'],['experienced','有经验'],...(window.ndBetaAutoPrefs?.traitCatalog||[]).map(o=>[o.key,o.label])].map(([key,label])=>[key,labels[key]||label]);
+}
+function ndBirthRank(id){
+ const person=staff.find(s=>String(s.id)===String(id)),date=String(person?.birthday||'').slice(0,10);
+ return !person?.birthday_na && /^\d{4}-\d{2}-\d{2}$/.test(date) && date<=new Date().toISOString().slice(0,10)?date:'';
+}
 function ndStaffSliders(host,id,onSaved){
  const abilities=ndAutoAbilities()[String(id)]||{};
- const choices=[['skillScore','技术评分'],['strengthScore','力度评分'],['strong','大力'],['gentle','轻柔'],['skilled','技术好'],['chinese','会华语'],['english','会英语'],['malay','会马来语'],['young','年轻'],['experienced','有经验'],...(window.ndBetaAutoPrefs?.traitCatalog||[]).map(o=>[o.key,o.label])];
+ const choices=ndRatingFields();
  host.replaceChildren();
  for(const [key,label] of choices){
   const base=key==='skillScore'||key==='strengthScore';
@@ -44659,7 +44670,7 @@ function ndStaffSliders(host,id,onSaved){
 }
 function ndRenderStaffRotation(host){
  const roster=staff.filter(s=>branch==='all'||s.outlet===branch),allServices=[...new Set([...services.filter(row=>(row.item_type||'service')==='service'&&row.is_active!==false&&row.available_for_booking!==false).map(row=>row.name_zh||row.name_en||row.name),...(window.ndUnifiedMenuBridge?.sectionData()||[]).map(row=>row.name)].filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh'));let selected=roster[0]?.id,search='';
- host.innerHTML='<section class="nd-rotation-page"><header><button type="button" data-back>‹</button><h2>员工能力与护理排除</h2></header><div class="nd-rotation-roster"></div><label class="nd-rotation-search-label">查找护理<input type="search" placeholder="输入护理名称"></label><div class="nd-rotation-services"></div></section>';
+ host.innerHTML='<section class="nd-rotation-page"><header><button type="button" data-back>‹</button><h2>员工能力与护理灯数</h2></header><div class="nd-rotation-roster"></div><label class="nd-rotation-search-label">查找护理<input type="search" placeholder="输入护理名称"></label><div class="nd-rotation-services"></div></section>';
  host.querySelector('[data-back]').onclick=()=>{active='appointments';render();ndOpenStaffCalendarManager()};
  const rosterEl=host.querySelector('.nd-rotation-roster'),listEl=host.querySelector('.nd-rotation-services');
  function draw(){rosterEl.innerHTML=roster.map(s=>`<button type="button" class="${String(s.id)===String(selected)?'active':''}" data-employee="${esc(s.id)}">${esc(s.nickname||s.name)} <small>${ndStaffGender(s)==='male'?'男':ndStaffGender(s)==='female'?'女':'未设置'}</small></button>`).join('');rosterEl.querySelectorAll('[data-employee]').forEach(b=>b.onclick=()=>{selected=b.dataset.employee;draw()});
@@ -44673,8 +44684,21 @@ function ndRenderStaffRotation(host){
   feedbackPanel.querySelector('[data-report-form]').onsubmit=async e=>{e.preventDefault();const submit=e.currentTarget.querySelector('button[type=submit]');submit.disabled=true;try{const fields=Object.fromEntries(new FormData(e.currentTarget));await window.ndBetaAutoPrefs.reportFeedback({...fields,employee_id:String(selected)});draw();stat('投诉已记录，待管理层审核');}catch(err){stat('投诉保存失败：'+err.message,true)}finally{submit.disabled=false}};
   feedbackPanel.querySelectorAll('[data-review-id]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await window.ndBetaAutoPrefs.reviewFeedback(b.dataset.reviewId,b.dataset.reviewStatus);draw();stat('已完成审核并同步 AUTO 评分')}catch(err){stat('审核失败：'+err.message,true);b.disabled=false}});
 
-  const names=allServices.filter(n=>n.toLowerCase().includes(search));listEl.innerHTML=names.map(name=>`<label><span>${esc(name)}</span><input type="checkbox" data-service="${esc(name)}" ${ndExcluded(selected,name)?'checked':''}><b>排除</b><b>${ndCreditForService(name)} 灯</b></label>`).join('')||'<p>没有匹配的护理</p>';
-  listEl.querySelectorAll('[data-service]').forEach(input=>input.onchange=async()=>{if(!await ndSetExcluded(selected,input.dataset.service,input.checked))input.checked=!input.checked;});
+  const groups=new Map();
+  for(const name of allServices.filter(n=>n.toLowerCase().includes(search))){
+   const item=window.ndUnifiedMenuBridge?.match({name}),group=item?.section||'其他护理';
+   if(!groups.has(group))groups.set(group,[]);
+   groups.get(group).push(name);
+  }
+  listEl.innerHTML=[...groups].map(([group,names])=>`<details ${search?'open':''}><summary>${esc(group)} · ${names.length}</summary>${names.map(name=>`<div class="nd-lamp-row">${[1,1.5].map(v=>`<label><input type="radio" name="lamp-${esc(name)}" data-lamp="${esc(name)}" value="${v}" ${ndCreditForService(name)===v?'checked':''}>${v} 灯</label>`).join('')}<strong>${esc(name)}</strong></div>`).join('')}</details>`).join('')||'<p>没有匹配的护理</p>';
+  listEl.querySelectorAll('[data-lamp]').forEach(input=>input.onchange=async()=>{
+   const name=input.dataset.lamp,key=window.ndUnifiedMenuBridge?.match({name})?.sku||name;
+   const row=input.closest('.nd-lamp-row'),controls=row.querySelectorAll('input');controls.forEach(x=>x.disabled=true);
+   try{await window.ndBetaAutoPrefs.edit('customer','__rotation_settings__',old=>({...old,lamps:{...old.lamps,[key]:Number(input.value)}}));}
+   catch(err){stat('灯数保存失败：'+err.message,true);}
+   controls.forEach(x=>{x.checked=Number(x.value)===ndCreditForService(name);x.disabled=false;});
+  });
+
  }
  host.querySelector('input[type="search"]').oninput=e=>{search=e.target.value.trim().toLowerCase();draw()};draw();
 }
@@ -45678,6 +45702,7 @@ let guestCount=1;
      // The closest matching traits win; balancing remains the tie-breaker.
      const score=id=>wantedTraits.reduce((n,k)=>n+(k==='strong'?ndEffectiveStrength(id)/10:k==='gentle'?(11-ndEffectiveStrength(id))/10:k==='skilled'?ndEffectiveSkill(id)/10:ndAutoHasAbility(id,k)?1:0),0);
      if(score(a)!==score(b))return score(b)-score(a);
+     if(requiredAbility==='young'||wantedTraits.includes('young')){const ageOrder=ndBirthRank(b).localeCompare(ndBirthRank(a));if(ageOrder)return ageOrder;}
      const x=stats.get(a)||{total:0,minutes:0,rotationMinutes:0,category:0,categoryMinutes:0},y=stats.get(b)||{total:0,minutes:0,rotationMinutes:0,category:0,categoryMinutes:0};
      // Balance new/promo/original-price minutes, then all actual work.
      // Weighted lamp credits are a tie-breaker after actual work minutes.
@@ -47943,7 +47968,18 @@ function renderProSettings(host){
  d.innerHTML=`<h3>收据设置</h3><p class="nd182-settings-branch">${esc(b)} · 分行同步</p><form>${row('文档标题','receiptTitle')+row('货币','currency',['MYR','SGD'])+row('收据运行号码','receiptNo',null,'number')}<p data-status role="status"></p><div class="nd152-actions"><button type="button" data-cancel>取消</button><button type="submit" class="nd152-primary">保存</button></div></form>`;
  document.body.append(d);const f=d.querySelector('form');d.querySelector('[data-cancel]').onclick=()=>d.close();d.addEventListener('close',()=>d.remove(),{once:true});f.onsubmit=async e=>{e.preventDefault();if(!f.reportValidity())return;const next={...draft};for(const x of f.querySelectorAll('[data-k]'))next[x.dataset.k]=x.value;try{await save(next);d.close();}catch(err){f.querySelector('[data-status]').textContent='保存失败：'+String(err.message||err);}};d.showModal();
  }
- function draw(){let body='';if(!page){body=[['门店与品牌',['分行管理','品牌','页面设计','营业时间','房间']],['预约与收银',['预约设置','付款','收据设置']],['会员与系统',['推荐计划','认证','系统配置']]].map(([title,names])=>'<h3 class="nd-settings-heading">'+title+'</h3><div class="nd-settings-grid">'+names.map(x=>'<button data-page="'+x+'">'+x+'</button>').join('')+'</div>').join('')+`<button data-legacy>原有语言及房间管理</button>`;}else if(page==='预约设置'){body=card(row('预约联系人','contact')+row('预约档时长','slot',['5','10','15','30','60'])+row('离线预约时段长度','offline',['5','10','15','30','60'])+row('允许当天预约','same',['关闭','开启'])+toggle('封锁在线预约','block')+toggle('按员工打卡顺序','clock')+toggle('跨店铺共享预约','share')+toggle('重新安排预约','reschedule'))+'<small>通知</small>'+card(row('线上提醒预设','onlineReminder',['不提醒','一小时前提醒','一天前提醒'])+row('线下提醒预设','offlineReminder',['不提醒','一小时前提醒','一天前提醒']));}else if(page==='付款'){body='<small>默认</small><div class="ndbs-grid">'+['Cash','Credit Card','Debit Card','Online'].map(x=>card('★ '+x)).join('')+'</div><small>附加付款方式（留空为停用）</small>'+draft.payments.map((v,i)=>card(`<label class="ndbs-row"><span>付款 ${i+1}</span><input data-pay="${i}" value="${esc(v)}"></label>`)).join('')+'<button data-addpay>＋ 新增付款方式</button>';}else if(page==='推荐计划'){body=draft.referrals.map((r,i)=>card(`<input data-ref="${i}:name" value="${esc(r.name)}"><div class="ndbs-inner">介绍福利<label class="ndbs-row">推荐者储值 RM<input type="number" min="0" data-ref="${i}:intro" value="${r.intro}"></label></div><div class="ndbs-inner">销售福利<label class="ndbs-row">推荐者邀请金 %<input type="number" min="0" max="100" data-ref="${i}:rate" value="${r.rate}"></label><label class="ndbs-row">受推荐者邀请金 %<input type="number" min="0" max="100" data-ref="${i}:recipient" value="${r.recipient}"></label><label class="ndbs-row">推荐者积分 %<input type="number" min="0" data-ref="${i}:points" value="${r.points}"></label></div>`)).join('')+'<button data-addref>＋ 新增推荐计划</button>';}else if(page==='系统配置'){body='<small>现金返还</small>'+card(row('每 RM 1.00 收集积分','points',null,'number')+row('每 RM 1.00 收集储值','cashback',null,'number'))+card(toggle('启用多重登录','multi'))+'<small>QR 定时器</small>'+card(row('打卡上班（min）','inQR',['1','2','5','10'])+row('打卡下班（min）','outQR',['1','2','5','10']))+'<small>高级选项</small>'+card(row('营业报表截止时间','cutoff',null,'time'));}else if(page==='品牌'){body=card(row('品牌名称','brand')+row('公司注册名称','company')+row('SSM 注册号码','ssm')+row('Logo 图片网址','logo',null,'url')+row('Email','email',null,'email')+row('联络号码','phone')+row('地址','address')+row('关于','about')+row('标语','slogan'))+card(['facebook','instagram','whatsapp','waze','maps'].map(k=>row(k,k)).join(''))+card('<label>T&C<textarea data-k="terms">'+esc(draft.terms)+'</textarea></label>');}else if(page==='收据设置'){body=card(row('文档标题','receiptTitle')+row('货币','currency',['MYR','SGD'])+row('收据运行号码','receiptNo',null,'number'));}
+ function draw(){let body='';if(!page){body=[['门店与品牌',['分行管理','品牌','页面设计','营业时间','房间']],['预约与收银',['预约设置','技能评分','付款','收据设置']],['会员与系统',['推荐计划','认证','系统配置']]].map(([title,names])=>'<h3 class="nd-settings-heading">'+title+'</h3><div class="nd-settings-grid">'+names.map(x=>'<button data-page="'+x+'">'+x+'</button>').join('')+'</div>').join('')+`<button data-legacy>原有语言及房间管理</button>`;}else if(page==='预约设置'){body=card(row('预约联系人','contact')+row('预约档时长','slot',['5','10','15','30','60'])+row('离线预约时段长度','offline',['5','10','15','30','60'])+row('允许当天预约','same',['关闭','开启'])+toggle('封锁在线预约','block')+toggle('按员工打卡顺序','clock')+toggle('跨店铺共享预约','share')+toggle('重新安排预约','reschedule'))+'<small>通知</small>'+card(row('线上提醒预设','onlineReminder',['不提醒','一小时前提醒','一天前提醒'])+row('线下提醒预设','offlineReminder',['不提醒','一小时前提醒','一天前提醒']));}else if(page==='付款'){body='<small>默认</small><div class="ndbs-grid">'+['Cash','Credit Card','Debit Card','Online'].map(x=>card('★ '+x)).join('')+'</div><small>附加付款方式（留空为停用）</small>'+draft.payments.map((v,i)=>card(`<label class="ndbs-row"><span>付款 ${i+1}</span><input data-pay="${i}" value="${esc(v)}"></label>`)).join('')+'<button data-addpay>＋ 新增付款方式</button>';}else if(page==='技能评分'){
+  host.innerHTML=`<div class="ndbs"><header><button data-back>‹</button><b>技能评分</b><button data-save>保存</button></header><section class="ndbs-card">${ndRatingFields().map(([key,label])=>`<label class="ndbs-row"><span>${esc(label)}</span><input required maxlength="40" data-rating="${esc(key)}" value="${esc(label)}"></label>`).join('')}</section></div>`;
+  host.querySelector('[data-back]').onclick=()=>{page='';draw()};
+  host.querySelector('[data-save]').onclick=async e=>{
+   const button=e.currentTarget,labels={};
+   for(const field of host.querySelectorAll('[data-rating]')){if(!field.value.trim()){field.focus();return;}labels[field.dataset.rating]=field.value.trim();}
+   button.disabled=true;
+   try{await window.ndBetaAutoPrefs.edit('customer','__rotation_settings__',old=>({...old,labels:{...old.labels,...labels}}));stat('技能名称已保存');draw();}
+   catch(err){stat('保存失败：'+err.message,true);button.disabled=false;}
+  };return;
+ }
+ if(page==='推荐计划'){body=draft.referrals.map((r,i)=>card(`<input data-ref="${i}:name" value="${esc(r.name)}"><div class="ndbs-inner">介绍福利<label class="ndbs-row">推荐者储值 RM<input type="number" min="0" data-ref="${i}:intro" value="${r.intro}"></label></div><div class="ndbs-inner">销售福利<label class="ndbs-row">推荐者邀请金 %<input type="number" min="0" max="100" data-ref="${i}:rate" value="${r.rate}"></label><label class="ndbs-row">受推荐者邀请金 %<input type="number" min="0" max="100" data-ref="${i}:recipient" value="${r.recipient}"></label><label class="ndbs-row">推荐者积分 %<input type="number" min="0" data-ref="${i}:points" value="${r.points}"></label></div>`)).join('')+'<button data-addref>＋ 新增推荐计划</button>';}else if(page==='系统配置'){body='<small>现金返还</small>'+card(row('每 RM 1.00 收集积分','points',null,'number')+row('每 RM 1.00 收集储值','cashback',null,'number'))+card(toggle('启用多重登录','multi'))+'<small>QR 定时器</small>'+card(row('打卡上班（min）','inQR',['1','2','5','10'])+row('打卡下班（min）','outQR',['1','2','5','10']))+'<small>高级选项</small>'+card(row('营业报表截止时间','cutoff',null,'time'));}else if(page==='品牌'){body=card(row('品牌名称','brand')+row('公司注册名称','company')+row('SSM 注册号码','ssm')+row('Logo 图片网址','logo',null,'url')+row('Email','email',null,'email')+row('联络号码','phone')+row('地址','address')+row('关于','about')+row('标语','slogan'))+card(['facebook','instagram','whatsapp','waze','maps'].map(k=>row(k,k)).join(''))+card('<label>T&C<textarea data-k="terms">'+esc(draft.terms)+'</textarea></label>');}else if(page==='收据设置'){body=card(row('文档标题','receiptTitle')+row('货币','currency',['MYR','SGD'])+row('收据运行号码','receiptNo',null,'number'));}
  host.innerHTML=`<div class="ndbs"><header><button data-back>‹</button><b>${page||'设置'}</b><button data-save ${page?'':'hidden'}>保存</button></header><select data-branch>${valid.map(v=>`<option ${v===b?'selected':''}>${esc(v)}</option>`).join('')}</select><small>分行设置 · 跨设备同步</small>${body}</div>`;
  if(page==='推荐计划'){
   const panel=document.createElement('section');panel.className='ndbs-card';panel.innerHTML='<h3>邀请规则</h3><p>自动根据推荐人的账号类型区分顾客邀请 / 员工邀请。实际佣金仅按已付款、未退款、已通过认证的订单计算。</p><div class="ndbs-row"><span>PROMOTION 顾客 / 员工</span><strong>1% / 5%</strong></div><div class="ndbs-row"><span>原价护理 顾客 / 员工</span><strong>3% / 10%</strong></div><div class="ndbs-row"><span>会员卡专享护理</span><span>员工邀请 5%</span></div><p>逐项按实际付款净额计算，扣除适用信用卡及分期手续费（3/6月4%，12月8%）；储值兑换按原批次净本金比例计算。认证前不得发放。</p><h3>赠品及邀请福利（护理 / 产品）</h3><p>每个推荐计划可以选择赠品类型和对应菜单项目。仅为配置草稿，不会直接发放。</p><div id="ndbsReferralGiftRows"></div>';host.querySelector('.ndbs').append(panel);
